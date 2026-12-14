@@ -15,7 +15,7 @@ EyesOnRoad is an assistive tool. It can miss warning signs and it can raise fals
 - Works offline after the first load. Models and WebAssembly files are served from the application itself.
 - Safeguards for real use: screen wake lock, camera recovery, adaptive frame rate, tamper events when the page is hidden.
 - Driver feedback: an alert can be reported as a false alarm, locally and on the dashboard.
-- Fleet dashboard for managers: KPIs, trends, event breakdown, driver table with a risk badge, trip timelines, invite codes and role management.
+- Fleet dashboard for employers and managers: KPIs, trends, event breakdown, driver table with a risk badge, trip timelines, driver account management and team roles.
 - Live detection monitor (`#/live`) for demonstrations: a large camera preview with an overlay of eye contours, mouth, head direction and phone boxes, a status card per detector with live numbers, and a live event log. Nothing on it is saved or synchronised. The same panel can be shown during a trip.
 - Consent screen, local data export and deletion.
 
@@ -36,6 +36,19 @@ Defaults at medium sensitivity. Low sensitivity multiplies durations by 1.4 and 
 | LOW_LIGHT | Low luminance for 5 s, once per trip | 1 |
 
 Alert rules: level 1 never makes a sound, speaks or vibrates. Voice starts at level 2 and is limited to once per minute per type. After an alert ends, the same type stays quiet for 30 s, and only one audible alert is allowed per 10 s, except for a microsleep. Level 3 is used only for a microsleep or for two level 2 drowsiness alerts within five minutes. A tap on the level 3 banner silences the siren for 30 s.
+
+## Roles and sign in
+
+Accounts are created by administrators. There is no public sign up.
+
+| Role | Created by | Signs in with | Can do |
+| --- | --- | --- | --- |
+| Platform owner | Listed in `platform_admins` in the database | Email and password, Google, or an email link | Creates companies, activates and deactivates them, adds employers, sees every company |
+| Employer (`admin`) | Platform owner | Email and password, Google, or an email link | Sees the company, adds managers and drivers, changes roles |
+| Manager | Employer | Email and password, Google, or an email link | Sees the company, adds drivers |
+| Driver | Employer or manager | Company code, Driver ID and PIN in the driver app | Records trips. Sees only their own data |
+
+A person who signs in with Google or an email link and has no company sees "This account has no access yet" until an administrator adds them. Account management runs in the `manage-users` edge function, see [supabase/functions/manage-users](supabase/functions/manage-users/README.md). Enabling Google is described in [docs/GOOGLE_SIGN_IN.md](docs/GOOGLE_SIGN_IN.md).
 
 ## How it works
 
@@ -72,7 +85,7 @@ To try it on a phone, deploy a preview build or use a tunnel that provides HTTPS
 | `VITE_SUPABASE_URL` | Supabase project URL. |
 | `VITE_SUPABASE_ANON_KEY` | Supabase public (anon or publishable) key. |
 
-Both are optional. Without them the driver application runs in local-only mode and the dashboard shows that no backend is connected. Only the public key belongs in the client. Access control is enforced by row level security. Apply the SQL files in `supabase/migrations` in order.
+Both are optional. Without them the driver application runs in local-only mode and the dashboard shows that no backend is connected. Only the public key belongs in the client. Access control is enforced by row level security. Apply the SQL files in `supabase/migrations` in order and deploy the `manage-users` function.
 
 ## Deploy
 
@@ -97,7 +110,7 @@ The project deploys to Vercel as a static Vite build.
       ui/           Screens
       shared/       Types and helpers shared with the dashboard
     dashboard/      Fleet dashboard (separate page, same build)
-    supabase/       SQL migrations
+    supabase/       SQL migrations and the manage-users edge function
     scripts/        Model download, icon generation
     tests/e2e/      Browser tests
     docs/           Documentation
@@ -114,7 +127,7 @@ See [docs/TESTING.md](docs/TESTING.md) for the in-car checklist and the plan for
 
 - Video is analysed in memory on the device. No image or video is stored or transmitted.
 - Local storage holds settings, the calibration baseline, trip summaries and event records.
-- With an account in a company, event records and trip summaries are sent to that company's managers. Drivers see only their own data.
+- With an account in a company, event records and trip summaries are sent to that company's employer and managers. Drivers see only their own data.
 - The Settings screen exports or deletes all local data.
 
 Details are in [docs/SECURITY.md](docs/SECURITY.md).
