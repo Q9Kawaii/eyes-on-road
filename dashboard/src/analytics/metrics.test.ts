@@ -7,6 +7,7 @@ import {
   isAlert,
   riskLevel,
   riskScore,
+  statsFor,
   tripHours,
   typeBreakdown,
 } from './metrics';
@@ -94,6 +95,7 @@ describe('computeKpis', () => {
       alertsPerHour: 0,
       microsleeps: 0,
       phoneUse: 0,
+      deviceRemoved: 0,
       falseAlarmRate: null,
     });
   });
@@ -158,5 +160,17 @@ describe('driverTable', () => {
     expect(rows.map((r) => r.name)).toEqual(['Asha Rao', 'Unnamed driver', 'Former member']);
     expect(rows[0]).toMatchObject({ trips: 1, hours: 2, fatigueAvg: 20, fatigueMax: 40, lastTrip: T1.started_at });
     expect(rows[1]).toMatchObject({ trips: 0, risk: 0, level: 'low', lastTrip: null });
+  });
+});
+
+describe('phone removed from stand', () => {
+  it('is counted per driver and in the fleet figures', () => {
+    const events = [
+      event('e1', 't1', 'd1', 'DEVICE_REMOVED', { level: 2 }),
+      event('e2', 't1', 'd1', 'DEVICE_REMOVED', { level: 2 }),
+      event('e3', 't2', 'd2', 'DEVICE_REMOVED', { level: 2 }),
+    ];
+    expect(computeKpis([T1, T2], events).deviceRemoved).toBe(3);
+    expect(statsFor('d1', 'Driver one', [T1, T2], events).deviceRemoved).toBe(2);
   });
 });

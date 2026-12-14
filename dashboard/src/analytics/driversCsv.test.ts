@@ -11,6 +11,7 @@ const ROW: DriverStats = {
   alertsPerHour: 1.1737,
   microsleeps: 1,
   phoneUse: 0,
+  deviceRemoved: 2,
   fatigueAvg: 21.04,
   fatigueMax: 66,
   risk: 31,
@@ -21,7 +22,7 @@ const ROW: DriverStats = {
 describe('driversCsv', () => {
   it('writes a header, rounds figures and protects text cells', () => {
     const lines = driversCsv([ROW]).trim().split('\r\n');
-    expect(lines[0]).toBe('Driver,Trips,Driving hours,Alerts per hour,Microsleeps,Phone use events,Average fatigue,Maximum fatigue,Risk score,Risk level,Last trip');
-    expect(lines[1]).toBe('"\'=Evil, Name",3,4.26,1.17,1,0,21,66,31,medium,');
+    expect(lines[0]).toBe('Driver,Trips,Driving hours,Alerts per hour,Microsleeps,Phone use events,Phone removed from stand,Average fatigue,Maximum fatigue,Risk score,Risk level,Last trip');
+    expect(lines[1]).toBe('"\'=Evil, Name",3,4.26,1.17,1,0,2,21,66,31,medium,');
   });
 });

@@ -49,6 +49,7 @@ export const driverDetailView: ViewFactory = (ctx, route) => {
           kpi('Alerts per hour', stats.alertsPerHour.toFixed(2), `${stats.alerts} alerts`),
           kpi('Microsleeps', String(stats.microsleeps)),
           kpi('Phone use events', String(stats.phoneUse)),
+          kpi('Phone removed from stand', String(stats.deviceRemoved)),
           kpi('Fatigue average / max', `${stats.fatigueAvg.toFixed(0)} / ${stats.fatigueMax}`),
         ),
         member && member.role === 'driver' ? alertSettingsCard(ctx, driverId, name) : null,

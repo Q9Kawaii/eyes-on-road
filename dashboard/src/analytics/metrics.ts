@@ -34,6 +34,8 @@ export interface Kpis {
   alertsPerHour: number;
   microsleeps: number;
   phoneUse: number;
+  /** Times the phone was taken out of its stand during a trip. */
+  deviceRemoved: number;
   /** Share of warnings that drivers reported as false alarms, or null when there were none. */
   falseAlarmRate: number | null;
 }
@@ -55,6 +57,7 @@ export function computeKpis(trips: readonly DbTrip[], events: readonly DbEvent[]
     alertsPerHour: perHour(alerts, hours),
     microsleeps: countType(events, 'MICROSLEEP'),
     phoneUse: countType(events, 'PHONE_USE'),
+    deviceRemoved: countType(events, 'DEVICE_REMOVED'),
     falseAlarmRate: warnings.length > 0 ? falseAlarms / warnings.length : null,
   };
 }
@@ -159,6 +162,7 @@ export interface DriverStats {
   alertsPerHour: number;
   microsleeps: number;
   phoneUse: number;
+  deviceRemoved: number;
   fatigueAvg: number;
   fatigueMax: number;
   risk: number;
@@ -207,6 +211,7 @@ export function statsFor(id: string, name: string, trips: readonly DbTrip[], eve
     alertsPerHour: kpis.alertsPerHour,
     microsleeps: kpis.microsleeps,
     phoneUse: kpis.phoneUse,
+    deviceRemoved: kpis.deviceRemoved,
     fatigueAvg,
     fatigueMax,
     risk,
