@@ -202,7 +202,7 @@ test('Recalibrate appears only with a stored calibration and starts the calibrat
         open.onsuccess = () => {
           const tx = open.result.transaction('settings', 'readwrite');
           tx.objectStore('settings').put(
-            { baseline: { earOpen: 0.3, marRest: 0.1, pitch: 0, yaw: 0, gazeH: 0, gazeV: 0 }, version: 3, calibratedAt: new Date().toISOString() },
+            { baseline: { earOpen: 0.3, blinkOpen: 0.05, marRest: 0.1, pitch: 0, yaw: 0, gazeH: 0, gazeV: 0 }, version: 4, calibratedAt: new Date().toISOString() },
             'baseline',
           );
           tx.oncomplete = () => resolve();
