@@ -9,8 +9,10 @@ export const FAILURE_TEXT: Record<CalibrationFailure, string> = {
   EYES_NOT_OPEN: 'Your eyes looked closed. Look at the road with your eyes open naturally and try again.',
 };
 
-export const calibrateScreen: ScreenFactory = (ctx) => {
+export const calibrateScreen: ScreenFactory = (ctx, route) => {
   const { runtime } = ctx;
+  /** Redoing an existing calibration: success returns home and cancelling keeps the old baseline. */
+  const replacing = route.param === 'replace';
   let analyzer: PreviewAnalyzer | null = null;
   let timer: ReturnType<typeof setInterval> | null = null;
   let disposed = false;
@@ -20,7 +22,7 @@ export const calibrateScreen: ScreenFactory = (ctx) => {
     className: 'lead',
     text: 'Sit as you normally drive. Look at the road normally, with your eyes open naturally.',
   });
-  const outdatedNote = ctx.store.state.baselineOutdated
+  const outdatedNote = ctx.store.state.baselineOutdated && !replacing
     ? el('p', {
         className: 'muted',
         text: 'Your earlier calibration was made with an older version of the detector, so it was set aside. A new one takes 10 seconds.',
@@ -45,13 +47,15 @@ export const calibrateScreen: ScreenFactory = (ctx) => {
     message.textContent = failure ? FAILURE_TEXT[failure] : '';
     actions.replaceChildren(
       button(failure ? 'Try again' : 'Begin calibration', () => void run(), 'button-primary button-large'),
-      button('Back to setup', () => ctx.navigate({ name: 'setup' }), 'button-quiet'),
+      replacing
+        ? button('Cancel', () => ctx.navigate({ name: 'home' }), 'button-quiet')
+        : button('Back to setup', () => ctx.navigate({ name: 'setup' }), 'button-quiet'),
     );
   };
 
   const run = async () => {
     message.textContent = '';
-    actions.replaceChildren(button('Cancel', () => showIdle(), 'button-quiet'));
+    actions.replaceChildren(button('Cancel', () => (replacing ? ctx.navigate({ name: 'home' }) : showIdle()), 'button-quiet'));
     try {
       const models = await runtime.loadModels();
       if (disposed) return;
@@ -82,7 +86,7 @@ export const calibrateScreen: ScreenFactory = (ctx) => {
       return;
     }
     void ctx.storeBaseline(result.baseline).then(() => {
-      if (!disposed) ctx.navigate({ name: 'drive' });
+      if (!disposed) ctx.navigate({ name: replacing ? 'home' : 'drive' });
     });
   };
 

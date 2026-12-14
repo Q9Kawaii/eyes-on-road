@@ -1,6 +1,7 @@
 import { listCameras } from '../camera/devices';
 import type { Sensitivity } from '../detection/types';
 import type { DriveTheme } from '../storage/db';
+import { describeCalibration } from '../shared/relativeTime';
 import { deleteAllLocalData, downloadLocalData } from '../storage/dataExport';
 import { button, clear, el, field } from './dom';
 import { page, type ScreenFactory } from './screen';
@@ -71,6 +72,27 @@ export const settingsScreen: ScreenFactory = (ctx) => {
     );
   };
 
+  const calibrationStatus = el('p', { attrs: { role: 'status' } });
+  const clearCalibrationButton = button('Clear calibration', () => showClearConfirm(), 'button-quiet');
+  const calibrationConfirm = el('div', { className: 'stack' });
+  const renderCalibration = () => {
+    const { baseline } = ctx.store.state;
+    calibrationStatus.textContent = describeCalibration(baseline);
+    clearCalibrationButton.disabled = baseline === null;
+  };
+  function showClearConfirm(): void {
+    clear(calibrationConfirm);
+    calibrationConfirm.append(
+      el('p', { className: 'notice notice-warn', text: 'The next trip will ask you to calibrate again. Your trips and settings are not affected.' }),
+      button('Clear calibration', () => {
+        void ctx.resetBaseline().then(() => clear(calibrationConfirm));
+      }, 'button-danger'),
+      button('Cancel', () => clear(calibrationConfirm), 'button-quiet'),
+    );
+  }
+  renderCalibration();
+  const unsubscribe = ctx.store.subscribe(renderCalibration);
+
   const element = page(
     'Settings',
     el('section', { className: 'card stack' },
@@ -89,9 +111,14 @@ export const settingsScreen: ScreenFactory = (ctx) => {
     el('section', { className: 'card stack' },
       el('h2', { text: 'Camera' }),
       field('Camera', camera),
-      button('Recalibrate', () => {
-        void ctx.resetBaseline().then(() => ctx.navigate({ name: 'setup' }));
-      }),
+    ),
+    el('section', { className: 'card stack' },
+      el('h2', { text: 'Calibration' }),
+      calibrationStatus,
+      el('p', { className: 'field-hint', text: 'Use after moving the phone, changing glasses or seat. Cancelling keeps your current calibration.' }),
+      button('Recalibrate now', () => ctx.navigate({ name: 'setup', param: 'recalibrate' }), 'button-secondary'),
+      clearCalibrationButton,
+      calibrationConfirm,
     ),
     el('section', { className: 'card stack' },
       el('h2', { text: 'Your data' }),
@@ -108,5 +135,5 @@ export const settingsScreen: ScreenFactory = (ctx) => {
     ),
     button('Back', () => ctx.navigate({ name: 'home' }), 'button-primary'),
   );
-  return { element };
+  return { element, dispose: unsubscribe };
 };

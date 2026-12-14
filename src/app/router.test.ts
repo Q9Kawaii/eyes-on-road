@@ -32,6 +32,14 @@ describe('parseHash', () => {
     expect(parseHash('#/history/a%20b')).toEqual({ name: 'trip', param: 'a b' });
   });
 
+  it('reads the recalibration variants of setup and calibrate', () => {
+    expect(parseHash('#/setup/recalibrate')).toEqual({ name: 'setup', param: 'recalibrate' });
+    expect(parseHash('#/calibrate/replace')).toEqual({ name: 'calibrate', param: 'replace' });
+    expect(formatRoute({ name: 'setup', param: 'recalibrate' })).toBe('#/setup/recalibrate');
+    expect(formatRoute({ name: 'calibrate', param: 'replace' })).toBe('#/calibrate/replace');
+    expect(parseHash('#/calibrate/other')).toEqual({ name: 'home' });
+  });
+
   it('falls back to home for empty, unknown and malformed paths', () => {
     expect(parseHash('')).toEqual({ name: 'home' });
     expect(parseHash('#/')).toEqual({ name: 'home' });

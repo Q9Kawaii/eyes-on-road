@@ -36,7 +36,8 @@ function deviceLabel(device: CameraDevice): string {
   return device.label && device.label !== 'Camera' ? `${kind}: ${device.label}` : kind;
 }
 
-export const setupScreen: ScreenFactory = (ctx) => {
+export const setupScreen: ScreenFactory = (ctx, route) => {
+  const recalibrating = route.param === 'recalibrate';
   const { runtime } = ctx;
   const pills = statusPills(ctx);
   let analyzer: PreviewAnalyzer | null = null;
@@ -53,7 +54,7 @@ export const setupScreen: ScreenFactory = (ctx) => {
   const picker = el('select', { attrs: { 'aria-label': 'Camera' } });
   const readyNote = el('p', { className: 'ready-note', attrs: { role: 'status' } });
   const audioStatus = el('p', { className: 'field-hint', attrs: { role: 'status' } });
-  const start = button('Start trip', () => void beginTrip(), 'button-primary button-large');
+  const start = button(recalibrating ? 'Continue to calibration' : 'Start trip', () => void beginTrip(), 'button-primary button-large');
   start.disabled = true;
 
   const updateStart = () => {
@@ -183,7 +184,8 @@ export const setupScreen: ScreenFactory = (ctx) => {
     void requestNotificationPermission();
     const deviceId = runtime.device?.deviceId ?? null;
     await ctx.updateSettings({ cameraDeviceId: deviceId });
-    ctx.navigate({ name: ctx.store.state.baseline ? 'drive' : 'calibrate' });
+    if (recalibrating) ctx.navigate({ name: 'calibrate', param: 'replace' });
+    else ctx.navigate({ name: ctx.store.state.baseline ? 'drive' : 'calibrate' });
   }
 
   const element = page(

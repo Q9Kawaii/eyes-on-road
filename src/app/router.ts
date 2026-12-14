@@ -13,7 +13,10 @@ export type RouteName =
 
 export interface Route {
   name: RouteName;
-  /** Trip id for the summary and trip detail screens. */
+  /**
+   * Trip id for the summary and trip detail screens. "recalibrate" on setup and "replace" on calibrate
+   * mean the driver asked to redo the calibration, so an existing one is replaced and a trip is not started.
+   */
   param?: string;
 }
 
@@ -28,6 +31,8 @@ export function parseHash(hash: string): Route {
   if (!first) return HOME;
   if (first === 'summary' && second) return { name: 'summary', param: decodeURIComponent(second) };
   if (first === 'history' && second) return { name: 'trip', param: decodeURIComponent(second) };
+  if (first === 'setup' && second === 'recalibrate') return { name: 'setup', param: 'recalibrate' };
+  if (first === 'calibrate' && second === 'replace') return { name: 'calibrate', param: 'replace' };
   if (SIMPLE.has(first) && !second) return { name: first as RouteName };
   return HOME;
 }
@@ -38,6 +43,9 @@ export function formatRoute(route: Route): string {
       return '#/';
     case 'summary':
       return `#/summary/${encodeURIComponent(route.param ?? '')}`;
+    case 'setup':
+    case 'calibrate':
+      return route.param ? `#/${route.name}/${route.param}` : `#/${route.name}`;
     case 'trip':
       return `#/history/${encodeURIComponent(route.param ?? '')}`;
     default:

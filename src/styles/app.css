@@ -305,6 +305,16 @@
   margin: 0;
 }
 
+.recalibrate {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.recalibrate[hidden] {
+  display: none;
+}
+
 .stat-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);

@@ -13,6 +13,7 @@ export const homeScreen: ScreenFactory = (ctx) => {
   const pills = statusPills(ctx);
   const summary = el('p', { className: 'muted' });
   const render = () => {
+    renderRecalibrate();
     const { account, baseline, baselineOutdated } = ctx.store.state;
     const who = account.signedIn
       ? account.companyId
@@ -26,6 +27,16 @@ export const homeScreen: ScreenFactory = (ctx) => {
         : 'You will calibrate before your first trip.';
     summary.textContent = `${who} ${calibration}`;
   };
+  const recalibrate = el(
+    'section',
+    { className: 'recalibrate', attrs: { 'aria-label': 'Recalibrate' } },
+    button('Recalibrate', () => ctx.navigate({ name: 'setup', param: 'recalibrate' }), 'button-secondary'),
+    el('p', { className: 'field-hint', text: 'Use after moving the phone, changing glasses or seat' }),
+  );
+  const renderRecalibrate = () => {
+    recalibrate.hidden = ctx.store.state.baseline === null;
+  };
+  renderRecalibrate();
   render();
   const unsubscribe = ctx.store.subscribe(render);
 
@@ -38,6 +49,7 @@ export const homeScreen: ScreenFactory = (ctx) => {
       { className: 'start-card', attrs: { 'aria-label': 'Start a trip' } },
       summary,
       button('Start trip', () => ctx.navigate({ name: 'setup' }), 'button-primary button-large'),
+      recalibrate,
     ),
     el(
       'nav',
