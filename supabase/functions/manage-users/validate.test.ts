@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canCreateStaff, canManageDrivers, canSetActive, type Caller } from './policy';
+import { canCreateStaff, canManageDrivers, canRemoveMember, canSetActive, type Caller } from './policy';
 import { buildDriverEmail, generateTemporaryPassword, parseRequest } from './validate';
 
 const COMPANY = '11111111-1111-4111-8111-111111111111';
@@ -35,6 +35,8 @@ describe('parseRequest', () => {
     expect(parseRequest({ action: 'set_active', userId: USER, active: 'no' }).ok).toBe(false);
     expect(parseRequest({ action: 'reset_driver_pin', userId: USER, pin: '654321' }).ok).toBe(true);
     expect(parseRequest({ action: 'delete_member', userId: USER }).ok).toBe(false);
+    expect(parseRequest({ action: 'remove_member', userId: USER })).toEqual({ ok: true, request: { action: 'remove_member', userId: USER } });
+    expect(parseRequest({ action: 'remove_member', userId: 'x' }).ok).toBe(false);
     expect(parseRequest(null).ok).toBe(false);
     expect(parseRequest([]).ok).toBe(false);
   });
@@ -55,7 +57,7 @@ describe('generateTemporaryPassword', () => {
   });
 });
 
-const caller = (patch: Partial<Caller>): Caller => ({ id: USER, role: 'admin', companyId: COMPANY, active: true, superadmin: false, ...patch });
+const caller = (patch: Partial<Caller>): Caller => ({ id: USER, email: 'me@example.com', role: 'admin', companyId: COMPANY, active: true, superadmin: false, ...patch });
 
 describe('policy', () => {
   it('lets only the owner create admins and employers create managers in their company', () => {
@@ -83,5 +85,19 @@ describe('policy', () => {
     expect(canSetActive(caller({ role: 'manager' }), target('driver', OTHER))).toBe(false);
     expect(canSetActive(caller({ superadmin: true }), target('admin', OTHER))).toBe(true);
     expect(canSetActive(caller({ superadmin: true }), { id: USER, role: 'admin', companyId: null })).toBe(false);
+  });
+
+  it('applies the removal rules', () => {
+    const target = (role: 'admin' | 'manager' | 'driver', companyId: string | null = COMPANY) => ({ id: OTHER, role, companyId });
+    expect(canRemoveMember(caller({ role: 'admin' }), target('manager'), 1)).toBe(true);
+    expect(canRemoveMember(caller({ role: 'admin' }), target('manager', OTHER), 1)).toBe(false);
+    expect(canRemoveMember(caller({ role: 'admin' }), target('admin'), 2)).toBe(false);
+    expect(canRemoveMember(caller({ role: 'manager' }), target('manager'), 1)).toBe(false);
+    expect(canRemoveMember(caller({ role: 'admin' }), target('driver'), 1)).toBe(false);
+    expect(canRemoveMember(caller({ superadmin: true, role: null, companyId: null }), target('admin'), 2)).toBe(true);
+    expect(canRemoveMember(caller({ superadmin: true, role: null, companyId: null }), target('admin'), 1)).toBe(true);
+    expect(canRemoveMember(caller({ superadmin: true }), target('driver'), 1)).toBe(false);
+    expect(canRemoveMember(caller({ superadmin: true }), { id: USER, role: 'admin', companyId: COMPANY }, 2)).toBe(false);
+    expect(canRemoveMember(caller({ active: false }), target('manager'), 1)).toBe(false);
   });
 });

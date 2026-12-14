@@ -7,7 +7,8 @@ export type Request =
   | { action: 'create_staff'; companyId: string; email: string; fullName: string; role: StaffRole; password: string | null }
   | { action: 'create_driver'; companyId: string | null; driverCode: string; fullName: string; pin: string }
   | { action: 'reset_driver_pin'; userId: string; pin: string }
-  | { action: 'set_active'; userId: string; active: boolean };
+  | { action: 'set_active'; userId: string; active: boolean }
+  | { action: 'remove_member'; userId: string };
 
 export type Parsed = { ok: true; request: Request } | { ok: false; message: string };
 
@@ -98,6 +99,9 @@ export function parseRequest(body: unknown): Parsed {
       if (!isUuid(b.userId)) return { ok: false, message: 'userId is not valid.' };
       if (typeof b.active !== 'boolean') return { ok: false, message: 'active must be true or false.' };
       return { ok: true, request: { action: 'set_active', userId: b.userId, active: b.active } };
+    case 'remove_member':
+      if (!isUuid(b.userId)) return { ok: false, message: 'userId is not valid.' };
+      return { ok: true, request: { action: 'remove_member', userId: b.userId } };
     default:
       return { ok: false, message: 'Unknown action.' };
   }

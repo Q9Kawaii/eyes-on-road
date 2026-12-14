@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assignableRoles, canToggleActive, creatableStaffRoles } from './permissions';
+import { assignableRoles, canRemoveStaff, canToggleActive, creatableStaffRoles } from './permissions';
 
 describe('dashboard permissions', () => {
   it('offers staff roles by level', () => {
@@ -30,5 +30,14 @@ describe('dashboard permissions', () => {
   it('lets the owner do anything to others', () => {
     expect(assignableRoles('superadmin', 'o', { id: 'b', role: 'driver' })).toEqual(['admin', 'manager', 'driver']);
     expect(canToggleActive('superadmin', 'o', { id: 'b', role: 'admin' })).toBe(true);
+  });
+
+  it('offers removal of staff by level', () => {
+    expect(canRemoveStaff('superadmin', 'a', { id: 'b', role: 'admin' })).toBe(true);
+    expect(canRemoveStaff('superadmin', 'a', { id: 'a', role: 'admin' })).toBe(false);
+    expect(canRemoveStaff('admin', 'a', { id: 'b', role: 'manager' })).toBe(true);
+    expect(canRemoveStaff('admin', 'a', { id: 'b', role: 'admin' })).toBe(false);
+    expect(canRemoveStaff('admin', 'a', { id: 'b', role: 'driver' })).toBe(false);
+    expect(canRemoveStaff('manager', 'a', { id: 'b', role: 'manager' })).toBe(false);
   });
 });

@@ -4,6 +4,7 @@ export type Role = 'admin' | 'manager' | 'driver';
 
 export interface Caller {
   id: string;
+  email: string;
   role: Role | null;
   companyId: string | null;
   active: boolean;
@@ -43,4 +44,18 @@ export function canSetActive(caller: Caller, target: Target): boolean {
   if (caller.role === 'admin') return target.role === 'manager' || target.role === 'driver';
   if (caller.role === 'manager') return target.role === 'driver';
   return false;
+}
+
+/**
+ * Who may detach a staff member from their company. Nobody removes themselves.
+ * The owner removes anyone; an employer removes managers of their own company.
+ * The last employer of a company can only be removed by the owner. Drivers are never
+ * removed (their trip history stays); they are deactivated instead.
+ */
+export function canRemoveMember(caller: Caller, target: Target, employersInCompany: number): boolean {
+  if (!usable(caller) || caller.id === target.id) return false;
+  if (!target.companyId || target.role === 'driver') return false;
+  if (caller.superadmin) return true;
+  if (target.role === 'admin' && employersInCompany <= 1) return false;
+  return caller.role === 'admin' && caller.companyId === target.companyId && target.role === 'manager';
 }

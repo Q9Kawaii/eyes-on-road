@@ -7,7 +7,8 @@ export type AdminRequest =
   | { action: 'create_staff'; companyId: string; email: string; fullName: string; role: StaffRole; password?: string }
   | { action: 'create_driver'; companyId?: string; driverCode: string; fullName: string; pin: string }
   | { action: 'reset_driver_pin'; userId: string; pin: string }
-  | { action: 'set_active'; userId: string; active: boolean };
+  | { action: 'set_active'; userId: string; active: boolean }
+  | { action: 'remove_member'; userId: string };
 
 export interface CreatedUser {
   userId: string;
@@ -71,6 +72,10 @@ export class AdminApi {
 
   setActive(userId: string, active: boolean): Promise<ActiveResult> {
     return this.call<ActiveResult>({ action: 'set_active', userId, active });
+  }
+
+  removeMember(userId: string): Promise<{ userId: string }> {
+    return this.call<{ userId: string }>({ action: 'remove_member', userId });
   }
 
   private async call<T>(request: AdminRequest): Promise<T> {

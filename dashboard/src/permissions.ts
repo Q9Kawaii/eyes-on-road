@@ -36,6 +36,16 @@ export function canToggleActive(level: AccessLevel, selfId: string | null, targe
   return false;
 }
 
+/**
+ * Who may detach a staff member from their company. The owner removes anyone but themselves;
+ * an employer removes managers. The last employer is also protected by the server.
+ */
+export function canRemoveStaff(level: AccessLevel, selfId: string | null, target: MemberRef): boolean {
+  if (target.id === selfId || target.role === 'driver') return false;
+  if (level === 'superadmin') return true;
+  return level === 'admin' && target.role === 'manager';
+}
+
 export function accessLabel(level: AccessLevel): string {
   switch (level) {
     case 'superadmin':
