@@ -48,3 +48,19 @@ export function countByType(events: readonly DetectionEvent[]): Record<string, n
 export async function listOpenTrips(): Promise<TripRecord[]> {
   return (await (await getDb()).getAll('trips')).filter((trip) => trip.endedAt === null);
 }
+
+/**
+ * Closes trips left open by an earlier session (for example the app was killed
+ * mid-trip). The end time is the start plus the last recorded duration.
+ */
+export async function closeOpenTrips(exceptId?: string): Promise<TripRecord[]> {
+  const closed: TripRecord[] = [];
+  for (const trip of await listOpenTrips()) {
+    if (trip.id === exceptId) continue;
+    const endedAt = new Date(new Date(trip.startedAt).getTime() + trip.durationMs).toISOString();
+    const next = { ...trip, endedAt };
+    await saveTrip(next);
+    closed.push(next);
+  }
+  return closed;
+}

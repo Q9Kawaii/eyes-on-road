@@ -16,7 +16,7 @@ import {
   saveProfile,
   saveSettings,
 } from './settings';
-import { countByType, listEventsForTrip, listOpenTrips, listTrips, saveEvent, saveTrip } from './trips';
+import { closeOpenTrips, countByType, listEventsForTrip, listOpenTrips, listTrips, saveEvent, saveTrip } from './trips';
 
 function trip(id: string, startedAt: string, endedAt: string | null = null): TripRecord {
   return {
@@ -94,6 +94,14 @@ describe('trips and events', () => {
     await saveTrip(trip('open', '2026-01-01T00:00:00Z'));
     await saveTrip(trip('done', '2026-01-02T00:00:00Z', '2026-01-02T01:00:00Z'));
     expect((await listOpenTrips()).map((t) => t.id)).toEqual(['open']);
+  });
+
+  it('closes abandoned trips using their last recorded duration', async () => {
+    await saveTrip({ ...trip('stale', '2026-01-01T00:00:00.000Z'), durationMs: 90_000 });
+    await saveTrip(trip('current', '2026-01-02T00:00:00.000Z'));
+    const closed = await closeOpenTrips('current');
+    expect(closed.map((t) => [t.id, t.endedAt])).toEqual([['stale', '2026-01-01T00:01:30.000Z']]);
+    expect((await listOpenTrips()).map((t) => t.id)).toEqual(['current']);
   });
 
   it('counts alerts by type and ignores informational events', () => {
