@@ -3,12 +3,13 @@ import { AdminApi } from '../../src/sync/adminApi';
 import { AuthService, readRedirectError, type AccountState } from '../../src/sync/auth';
 import { getSupabase } from '../../src/sync/supabase';
 import { button, el, replace } from '../../src/ui/dom';
+import { brandMark, icon, type IconName } from '../../src/ui/icons';
 import { canSeeFleet, type DashContext, type Scope, type View, type ViewFactory } from './context';
 import { FleetApi, type CompanySummary } from './data/api';
 import { FleetData, type RangeDays } from './data/fleetData';
 import { accessLabel } from './permissions';
 import { hrefFor, parseRoute, type DashRoute, type RouteName } from './router';
-import { loadingState, notice } from './ui/components';
+import { notice, splash } from './ui/components';
 import { accountsView } from './views/accounts';
 import { companiesView } from './views/companies';
 import { driverDetailView } from './views/driverDetail';
@@ -32,6 +33,7 @@ const VIEWS: Record<RouteName, ViewFactory> = {
 
 interface NavItem {
   label: string;
+  icon: IconName;
   route: DashRoute;
   match: RouteName[];
   /** Access levels that see the item. */
@@ -42,11 +44,11 @@ const ALL: AccessLevel[] = ['superadmin', 'admin', 'manager', 'driver'];
 const STAFF: AccessLevel[] = ['superadmin', 'admin', 'manager'];
 
 const NAV: NavItem[] = [
-  { label: 'Companies', route: { name: 'companies', param: null }, match: ['companies'], levels: ['superadmin'] },
-  { label: 'Overview', route: { name: 'overview', param: null }, match: ['overview', 'trip'], levels: ALL },
-  { label: 'Drivers', route: { name: 'drivers', param: null }, match: ['drivers', 'driver'], levels: STAFF },
-  { label: 'Driver accounts', route: { name: 'accounts', param: null }, match: ['accounts'], levels: STAFF },
-  { label: 'Team', route: { name: 'team', param: null }, match: ['team'], levels: STAFF },
+  { label: 'Overview', icon: 'overview', route: { name: 'overview', param: null }, match: ['overview', 'trip'], levels: ALL },
+  { label: 'Drivers', icon: 'drivers', route: { name: 'drivers', param: null }, match: ['drivers', 'driver'], levels: STAFF },
+  { label: 'Driver accounts', icon: 'accounts', route: { name: 'accounts', param: null }, match: ['accounts'], levels: STAFF },
+  { label: 'Team', icon: 'team', route: { name: 'team', param: null }, match: ['team'], levels: STAFF },
+  { label: 'Companies', icon: 'companies', route: { name: 'companies', param: null }, match: ['companies'], levels: ['superadmin'] },
 ];
 
 const SCOPE_KEY = 'eyes-on-road.dashboard.company';
@@ -144,6 +146,7 @@ export function startDashboard(root: HTMLElement): void {
   };
 
   let navLinks: { link: HTMLAnchorElement; match: RouteName[] }[] = [];
+  let closeMenu: () => void = () => {};
   const updateNav = (): void => {
     const active = effectiveRoute().name;
     for (const { link, match } of navLinks) {
@@ -153,23 +156,62 @@ export function startDashboard(root: HTMLElement): void {
   };
 
   const companySwitcher = (): HTMLElement | null => {
-    if (level() !== 'superadmin') return null;
+    const { companyName } = auth.state;
+    if (level() !== 'superadmin') {
+      return companyName ? el('p', { className: 'dash-scope' }, icon('companies'), el('span', { text: companyName })) : null;
+    }
     const select = el('select', { attrs: { 'aria-label': 'Company', name: 'company-switch' } }, el('option', { text: 'Choose a company', attrs: { value: '' } }), ...companies.map((c) => el('option', { text: c.active ? c.name : `${c.name} (deactivated)`, attrs: { value: c.id } })));
     select.value = selected ?? '';
     select.addEventListener('change', () => {
       scope.select(select.value || null);
       if (!select.value) ctx.navigate({ name: 'companies', param: null });
     });
-    return select;
+    return el('div', { className: 'dash-scope dash-scope-select' }, icon('companies'), select);
+  };
+
+  /** Account menu in the top bar. Closes on Escape and on a click anywhere else. */
+  const userMenu = (): HTMLElement => {
+    const { fullName, email } = auth.state;
+    const name = fullName || email || 'Account';
+    const initials = name
+      .split(/[\s@.]+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part.charAt(0).toUpperCase())
+      .join('');
+    const trigger = el(
+      'button',
+      { className: 'user-trigger', attrs: { type: 'button', 'aria-expanded': 'false', 'aria-haspopup': 'true', 'aria-controls': 'user-menu' } },
+      el('span', { className: 'avatar', text: initials || '?', attrs: { 'aria-hidden': 'true' } }),
+      el('span', { className: 'user-name', text: name }),
+      icon('chevronDown', 'user-chevron'),
+    );
+    const menu = el(
+      'div',
+      { className: 'user-menu', attrs: { id: 'user-menu', hidden: '' } },
+      el('p', { className: 'user-menu-name', text: name }),
+      email && email !== name ? el('p', { className: 'user-menu-meta', text: email }) : null,
+      el('p', { className: 'user-menu-meta', text: accessLabel(level()) }),
+      button('Sign out', () => {
+        data.invalidate();
+        void auth.signOut();
+      }, 'button-secondary'),
+    );
+    const setOpen = (open: boolean): void => {
+      menu.hidden = !open;
+      trigger.setAttribute('aria-expanded', String(open));
+    };
+    trigger.addEventListener('click', () => setOpen(!!menu.hidden));
+    closeMenu = () => setOpen(false);
+    return el('div', { className: 'user' }, trigger, menu);
   };
 
   const renderShell = (): void => {
-    const { fullName, email, companyName } = auth.state;
     const access = level();
     const main = el('main', { className: 'dash-main', attrs: { id: 'main', tabindex: '-1' } });
     const items = NAV.filter((item) => item.levels.includes(access));
     navLinks = items.map((item) => ({
-      link: el('a', { text: item.label, attrs: { href: hrefFor(item.route) } }),
+      link: el('a', { attrs: { href: hrefFor(item.route) } }, icon(item.icon), el('span', { text: item.label })),
       match: item.match,
     }));
     current?.dispose?.();
@@ -177,19 +219,14 @@ export function startDashboard(root: HTMLElement): void {
       root,
       el('a', { className: 'visually-hidden', text: 'Skip to content', attrs: { href: '#main' } }),
       el('div', { className: 'dash dash-shell' },
-        el('header', { className: 'dash-header' },
-          el('p', { className: 'dash-brand', text: 'EyesOnRoad' }),
+        el('aside', { className: 'dash-sidebar' },
+          el('p', { className: 'dash-brand' }, brandMark(), el('span', { text: 'EyesOnRoad' })),
           el('nav', { className: 'dash-nav', attrs: { 'aria-label': 'Dashboard' } }, ...navLinks.map((n) => n.link)),
-          el('div', { className: 'dash-user' },
-            companySwitcher(),
-            el('span', { text: `${fullName || email || 'Account'} (${accessLabel(access)}${access !== 'superadmin' && companyName ? `, ${companyName}` : ''})` }),
-            button('Sign out', () => {
-              data.invalidate();
-              void auth.signOut();
-            }, 'button-secondary'),
-          ),
         ),
-        main,
+        el('div', { className: 'dash-content' },
+          el('header', { className: 'dash-topbar' }, companySwitcher(), userMenu()),
+          main,
+        ),
       ),
     );
     mountView(main);
@@ -202,7 +239,7 @@ export function startDashboard(root: HTMLElement): void {
     renderedKey = sessionKey(state);
     const access = level();
     if (!initialised) {
-      replace(root, el('div', { className: 'dash auth' }, loadingState('Loading')));
+      replace(root, el('div', { className: 'dash auth' }, splash('Loading')));
     } else if (!state.signedIn || !state.available) {
       replace(root, signInView(auth, !state.available, loadError));
       loadError = null;
@@ -211,7 +248,7 @@ export function startDashboard(root: HTMLElement): void {
     } else if (access === 'none' || access === 'inactive') {
       replace(root, noAccessView(auth, access));
     } else if (access === 'superadmin') {
-      replace(root, el('div', { className: 'dash auth' }, loadingState('Loading companies')));
+      replace(root, el('div', { className: 'dash auth' }, splash('Loading companies')));
       scope.reload().then(
         () => {
           selected ??= storedScope();
@@ -229,6 +266,12 @@ export function startDashboard(root: HTMLElement): void {
     if (sessionKey(state) === renderedKey && initialised) return;
     data.invalidate();
     render();
+  });
+  document.addEventListener('click', (event) => {
+    if (!(event.target instanceof Element) || !event.target.closest('.user')) closeMenu();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeMenu();
   });
   window.addEventListener('hashchange', () => {
     const main = root.querySelector<HTMLElement>('#main');
