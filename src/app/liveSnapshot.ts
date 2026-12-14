@@ -1,0 +1,81 @@
+import type { BatteryInfo } from '../platform/battery';
+import type { EngineDebugState } from '../detection/debug';
+import type { DetectionEventType } from '../detection/types';
+import type { MountState } from '../sensors/mount';
+import { LIVE_READINGS_MAX_BYTES, type LiveEventBrief, type LiveReadings, type StandReading } from '../shared/liveStatus';
+
+export const LIVE_EVENT_COUNT = 5;
+
+export interface SnapshotInput {
+  s: Readonly<EngineDebugState>;
+  /** Eye aspect ratio of the latest frame, or null without a face. */
+  ear: number | null;
+  fps: number;
+  /** A phone was seen by the object detector recently. */
+  phoneSeen: boolean;
+  /** Types of the events open right now. */
+  active: readonly DetectionEventType[];
+  /** Stand state, or null when the session does not track it (a webcam). */
+  mount: MountState | null;
+  battery: BatteryInfo | null;
+  speedKmh?: number | null;
+  offline?: boolean;
+  /** Recent events, newest first. */
+  events: readonly LiveEventBrief[];
+}
+
+const round = (value: number, digits: number): number => {
+  const k = 10 ** digits;
+  return Math.round(value * k) / k;
+};
+
+function standReading(mount: SnapshotInput['mount']): StandReading {
+  if (!mount) return 'off';
+  return mount.status === 'waiting' ? 'calibrating' : mount.status;
+}
+
+/**
+ * Compact readout of the detectors for the live view. Pure: the caller supplies every value.
+ * Numbers are rounded so the serialized form stays under LIVE_READINGS_MAX_BYTES.
+ */
+export function buildLiveSnapshot(input: SnapshotInput): LiveReadings {
+  const { s, mount, battery } = input;
+  return {
+    fatigue: Math.round(s.fatigueScore),
+    alerts: [...input.active],
+    face: s.faceVisible,
+    eyesClosed: s.eyesClosed,
+    ear: input.ear === null ? null : round(input.ear, 3),
+    earLimit: round(s.earThreshold, 3),
+    blinkRate: s.blinkRate === null ? null : Math.round(s.blinkRate),
+    perclos: round(s.perclos, 3),
+    yaw: Math.round(s.yawDelta),
+    pitch: Math.round(s.pitchDelta),
+    gaze: round(s.gazeDelta, 2),
+    lookAway: s.lookingAway,
+    lookPhone: s.lookPhone,
+    lookScreenOk: s.lookPhoneScreenAvailable,
+    gazeDown: round(s.gazeDownDelta, 2),
+    phone: input.phoneSeen || s.phoneActive,
+    stand: standReading(mount),
+    standAngle: mount?.angleDeg == null ? null : Math.round(mount.angleDeg),
+    light: s.luminance === null ? null : Math.round(s.luminance),
+    lowLight: s.lowLight,
+    blocked: s.blocked,
+    fps: Math.round(input.fps),
+    battery: battery ? Math.round(battery.level * 100) : null,
+    charging: battery?.charging ?? false,
+    speed: input.speedKmh == null ? null : Math.round(input.speedKmh),
+    offline: input.offline ?? false,
+    events: input.events.slice(0, LIVE_EVENT_COUNT).map((e) => ({ type: e.type, level: e.level, at: e.at })),
+  };
+}
+
+/** Serialized size in bytes, to check the row limit. */
+export function readingsSize(readings: LiveReadings): number {
+  return new TextEncoder().encode(JSON.stringify(readings)).length;
+}
+
+export function withinLimit(readings: LiveReadings): boolean {
+  return readingsSize(readings) <= LIVE_READINGS_MAX_BYTES;
+}
