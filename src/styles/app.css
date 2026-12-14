@@ -1059,3 +1059,11 @@ body[data-route='home'] .app-footer .install-slot {
     font-size: var(--text-sm);
   }
 }
+
+/* Build version, so an update can be confirmed at a glance. */
+.app-version {
+  margin: 0;
+  font-size: var(--text-xs, 0.75rem);
+  color: var(--color-text-subtle);
+  font-variant-numeric: tabular-nums;
+}

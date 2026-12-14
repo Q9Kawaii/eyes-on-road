@@ -3,6 +3,7 @@ import { chromeIntentUrl, detectInAppBrowser } from '../platform/inAppBrowser';
 import { getInstallState, onInstallChange, promptInstall, selectInstructions } from '../platform/install';
 import { button, el } from './dom';
 import { icon } from './icons';
+import { APP_VERSION } from '../shared/version';
 
 function appUrl(): string {
   return `${location.origin}/`;
@@ -94,6 +95,7 @@ export function appFooter(): HTMLElement {
     'footer',
     { className: 'app-footer' },
     el('p', { className: 'app-footer-note', text: 'EyesOnRoad is an assistive tool.' }),
+    el('p', { className: 'app-version', text: APP_VERSION }),
     host,
   );
   installControl(host, footer);
