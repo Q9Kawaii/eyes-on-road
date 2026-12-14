@@ -13,6 +13,7 @@ import type { Screen, ScreenFactory } from '../ui/screen';
 import { settingsScreen } from '../ui/settings';
 import { setupScreen } from '../ui/setup';
 import { summaryScreen } from '../ui/summary';
+import { startInstallTracking } from '../platform/install';
 import { hasValidConsent } from '../storage/settings';
 import { createContext, initialise } from './context';
 import { redirectFor } from './guard';
@@ -92,6 +93,9 @@ function start(root: HTMLElement): void {
   root.textContent = 'Loading';
   void initialise(ctx).then(() => router.start(show));
 }
+
+// The install prompt event fires once and early, so listen before any screen exists.
+startInstallTracking();
 
 const root = document.getElementById('root');
 if (root) start(root);
