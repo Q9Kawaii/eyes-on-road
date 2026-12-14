@@ -1,4 +1,5 @@
 import { TripSession, type HudState } from '../app/tripSession';
+import { POLICY } from '../alerts/policy';
 import type { DriverState } from '../detection/types';
 import { button, el, eventLabel, formatDuration } from './dom';
 import { onLongPress } from './longPress';
@@ -30,18 +31,18 @@ export const driveScreen: ScreenFactory = (ctx) => {
   const errorText = el('p', { className: 'error-text', attrs: { role: 'alert' } });
   const previewSlot = el('div', { className: 'drive-preview' });
 
-  const alertTitle = el('h2', { className: 'alert-title' });
-  const awakeButton = button("I'm awake", () => session?.acknowledge(), 'button-primary button-huge');
-  const falseAlarmOverlayButton = button('False alarm', () => reportFalseAlarm(true), 'button-secondary button-large');
-  const alertOverlay = el('div', { className: 'alert-overlay', attrs: { role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'alert-title', hidden: '' } },
-    alertTitle,
-    el('p', { className: 'alert-text', text: 'Stay alert. If you are tired, stop in a safe place and rest.' }),
-    awakeButton,
-    falseAlarmOverlayButton,
-  );
-  alertTitle.id = 'alert-title';
-
+  // Level 1 and 2: a banner that never blocks the screen.
   const banner = el('p', { className: 'alert-banner', attrs: { role: 'status', hidden: '' } });
+
+  // Level 3: a large banner at the top. One tap silences the siren; it stops by itself once the driver looks recovered.
+  const sirenMessage = el('span', { className: 'alert-siren-message' });
+  const sirenMain = el('button', { className: 'alert-siren-main', attrs: { type: 'button' } },
+    sirenMessage,
+    el('span', { className: 'alert-siren-hint', text: `Tap to silence for ${POLICY.silenceMs / 1000} s` }),
+  );
+  sirenMain.addEventListener('click', () => session?.silence());
+  const sirenFalseAlarm = button('False alarm', () => reportFalseAlarm(true), 'button-secondary');
+  const sirenBanner = el('div', { className: 'alert-siren', attrs: { role: 'alert', hidden: '' } }, sirenMain, sirenFalseAlarm);
 
   const resumeText = el('p', { className: 'alert-text' });
   const resumeOverlay = el('div', { className: 'alert-overlay alert-resume', attrs: { role: 'alertdialog', 'aria-modal': 'true', 'aria-label': 'Monitoring resumed', hidden: '' } },
@@ -84,7 +85,7 @@ export const driveScreen: ScreenFactory = (ctx) => {
     el('footer', { className: 'drive-actions' }, previewToggle, monitorToggle, falseAlarmButton, stopButton),
     monitorSlot,
     banner,
-    alertOverlay,
+    sirenBanner,
     resumeOverlay,
     announcer,
   );
@@ -138,58 +139,84 @@ export const driveScreen: ScreenFactory = (ctx) => {
   let lastAlertId: string | null = null;
   const reported = new Set<string>();
 
-  /** Flags the most recent alert. From the alarm overlay the driver is also acknowledged. */
-  function reportFalseAlarm(acknowledge: boolean): void {
+  /** Flags the most recent alert. From the siren banner the siren is also silenced. */
+  function reportFalseAlarm(silence: boolean): void {
     if (!session || !lastAlertId) return;
     const id = lastAlertId;
     reported.add(id);
     void session.markFalseAlarm(id);
-    if (acknowledge) session.acknowledge();
+    if (silence) session.silence();
     announcer.textContent = 'Alert reported as a false alarm';
     falseAlarmButton.disabled = true;
   }
 
+  /** Writes text only when it differs, so a steady value causes no DOM work. */
+  const setText = (node: HTMLElement, text: string): void => {
+    if (node.textContent !== text) node.textContent = text;
+  };
+  const setHidden = (node: HTMLElement, hidden: boolean): void => {
+    if (node.hidden !== hidden) node.hidden = hidden;
+  };
+  const setClass = (node: HTMLElement, className: string): void => {
+    if (node.className !== className) node.className = className;
+  };
+  let lastIndicators = '';
+  let lastRing = '';
   const indicator = (text: string, tone: 'ok' | 'warn' | 'bad'): HTMLElement =>
     el('li', { className: `indicator indicator-${tone}`, text });
 
   const render = (hud: HudState) => {
     const { state, fatigueScore, lastEvent } = hud.status;
-    element.className = `drive drive-${state}`;
-    ring.className = `ring ring-${state}`;
-    ring.setAttribute('aria-label', `Driver status ${STATE_TEXT[state].toLowerCase()}, fatigue score ${fatigueScore} of 100`);
-    ringLabel.textContent = STATE_TEXT[state];
-    scoreValue.textContent = String(fatigueScore);
-    elapsed.textContent = formatDuration(hud.elapsedMs);
+    setClass(element, `drive drive-${state}`);
+    setClass(ring, `ring ring-${state}`);
+    const ringText = `Driver status ${STATE_TEXT[state].toLowerCase()}, fatigue score ${fatigueScore} of 100`;
+    if (ringText !== lastRing) {
+      lastRing = ringText;
+      ring.setAttribute('aria-label', ringText);
+    }
+    setText(ringLabel, STATE_TEXT[state]);
+    setText(scoreValue, String(fatigueScore));
+    setText(elapsed, formatDuration(hud.elapsedMs));
     if (previousState !== state) {
       announcer.textContent = `Status ${STATE_TEXT[state].toLowerCase()}`;
       previousState = state;
     }
 
-    const items: HTMLElement[] = [];
+    const items: [string, 'ok' | 'warn' | 'bad'][] = [];
     const { online, pendingSync, account } = ctx.store.state;
-    if (hud.wakeLock === 'held') items.push(indicator('Screen awake', 'ok'));
-    else items.push(indicator(hud.wakeLock === 'unsupported' ? 'Screen may turn off' : 'Screen lock lost', 'warn'));
-    if (!online) items.push(indicator('Offline', 'warn'));
-    if (account.signedIn && pendingSync > 0) items.push(indicator(`${pendingSync} waiting to sync`, 'warn'));
-    if (hud.reducedQuality) items.push(indicator('Reduced quality', 'warn'));
-    if (hud.camera === 'reconnecting' || hud.camera === 'failed') items.push(indicator('Camera reconnecting', 'bad'));
-    indicators.replaceChildren(...items);
+    if (hud.wakeLock === 'held') items.push(['Screen awake', 'ok']);
+    else items.push([hud.wakeLock === 'unsupported' ? 'Screen may turn off' : 'Screen lock lost', 'warn']);
+    if (!online) items.push(['Offline', 'warn']);
+    if (account.signedIn && pendingSync > 0) items.push([`${pendingSync} waiting to sync`, 'warn']);
+    if (hud.reducedQuality) items.push(['Reduced quality', 'warn']);
+    if (hud.camera === 'reconnecting' || hud.camera === 'failed') items.push(['Camera reconnecting', 'bad']);
+    const key = items.map(([text, tone]) => `${tone}:${text}`).join('|');
+    if (key !== lastIndicators) {
+      lastIndicators = key;
+      indicators.replaceChildren(...items.map(([text, tone]) => indicator(text, tone)));
+    }
 
-    const needsAck = hud.alert.needsAcknowledge;
-    const alerting = hud.alert.level > 0;
+    const level = hud.alert.level;
     const label = lastEvent ? eventLabel(lastEvent.type) : 'Alert';
     if (lastEvent && lastEvent.level > 0) lastAlertId = lastEvent.id;
     falseAlarmButton.disabled = lastAlertId === null || reported.has(lastAlertId);
-    falseAlarmOverlayButton.disabled = lastAlertId !== null && reported.has(lastAlertId);
-    alertOverlay.hidden = !needsAck;
-    alertTitle.textContent = label;
-    if (needsAck && document.activeElement !== awakeButton) awakeButton.focus();
-    banner.hidden = !alerting || needsAck;
-    banner.textContent = alerting ? label : '';
+    sirenFalseAlarm.disabled = lastAlertId !== null && reported.has(lastAlertId);
 
-    resumeOverlay.hidden = hud.resume === null;
+    const siren = level === 3;
+    setHidden(sirenBanner, !siren);
+    if (siren) {
+      setText(sirenMessage, lastEvent?.type === 'MICROSLEEP' ? 'Microsleep detected. Find a safe place to stop.' : 'Drowsiness detected. Find a safe place to stop.');
+      sirenBanner.dataset.silenced = String(hud.alert.silenced);
+    }
+    setHidden(banner, level === 0 || siren);
+    if (level === 1 || level === 2) {
+      banner.dataset.level = String(level);
+      setText(banner, label);
+    }
+
+    setHidden(resumeOverlay, hud.resume === null);
     if (hud.resume) {
-      resumeText.textContent = `Monitoring stopped for ${Math.max(1, Math.round(hud.resume.hiddenMs / 1000))} s while the app was in the background. Keep this screen open while driving.`;
+      setText(resumeText, `Monitoring stopped for ${Math.max(1, Math.round(hud.resume.hiddenMs / 1000))} s while the app was in the background. Keep this screen open while driving.`);
     }
   };
 

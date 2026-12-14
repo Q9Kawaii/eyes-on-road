@@ -578,3 +578,68 @@
     gap: var(--space-1);
   }
 }
+
+/* Drive alerts. Nothing here blocks the screen. */
+.alert-banner[data-level='1'] {
+  top: calc(var(--safe-top) + var(--space-2));
+  left: 50%;
+  right: auto;
+  max-width: calc(100% - var(--space-4));
+  transform: translateX(-50%);
+  padding: var(--space-1) var(--space-4);
+  border-radius: 999px;
+  background: rgba(255, 176, 32, 0.9);
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+
+.alert-siren {
+  position: fixed;
+  top: var(--safe-top);
+  left: 0;
+  right: 0;
+  z-index: 1100;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  background: #b3141b;
+  color: #fff;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
+}
+
+.alert-siren[hidden] {
+  display: none;
+}
+
+.alert-siren[data-silenced='true'] {
+  background: #7a2a2e;
+}
+
+.alert-siren-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-height: var(--touch-min);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+
+.alert-siren-message {
+  font-size: var(--text-lg);
+  font-weight: 800;
+}
+
+.alert-siren-hint {
+  font-size: var(--text-sm);
+  opacity: 0.9;
+}
+
+.alert-siren .button-secondary {
+  align-self: center;
+}
