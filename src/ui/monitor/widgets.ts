@@ -45,7 +45,9 @@ export class Bar {
   }
 
   addMarker(at: number, label?: string): HTMLElement {
-    const mark = el('i', { className: 'mon-bar-mark', attrs: { style: `left:${(clamp01(at) * 100).toFixed(2)}%` } });
+    // Set through the style object: the content security policy blocks a style attribute.
+    const mark = el('i', { className: 'mon-bar-mark' });
+    mark.style.left = `${(clamp01(at) * 100).toFixed(2)}%`;
     if (label) mark.dataset.label = label;
     this.element.append(mark);
     return mark;
