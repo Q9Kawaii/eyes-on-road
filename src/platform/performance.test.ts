@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AdaptiveQuality, RECOVERY_MS } from './performance';
+import { AdaptiveQuality, QUALITY_PROFILES, RECOVERY_MS } from './performance';
 
 function feed(q: AdaptiveQuality, from: number, to: number, ms: number): number {
   let t = from;
@@ -8,6 +8,11 @@ function feed(q: AdaptiveQuality, from: number, to: number, ms: number): number 
 }
 
 describe('AdaptiveQuality', () => {
+  it('analyses at most 15 frames a second at full quality and 10 when reduced', () => {
+    expect(QUALITY_PROFILES.map((p) => p.fps)).toEqual([15, 10]);
+    for (const profile of QUALITY_PROFILES) expect(profile.cameraFps).toBeLessThanOrEqual(30);
+  });
+
   it('stays at full quality while frames are fast', () => {
     const onChange = vi.fn();
     const q = new AdaptiveQuality(onChange);
@@ -23,7 +28,7 @@ describe('AdaptiveQuality', () => {
     expect(onChange).not.toHaveBeenCalled();
     feed(q, 2033, 4000, 80);
     expect(onChange).toHaveBeenCalledTimes(1);
-    expect(q.profile).toMatchObject({ label: 'reduced', fps: 15 });
+    expect(q.profile).toMatchObject({ label: 'reduced', fps: 10 });
   });
 
   it('steps down on low battery that is not charging', () => {

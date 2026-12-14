@@ -1,16 +1,20 @@
+import { CADENCE } from '../detection/config';
 import { isBatteryLow, type BatteryInfo } from './battery';
 
 export interface QualityProfile {
   label: 'full' | 'reduced';
+  /** Highest rate at which frames are analysed. */
   fps: number;
+  /** Frame rate asked of the camera. */
+  cameraFps: number;
   width: number;
   height: number;
 }
 
 /** Index 0 is the best quality; higher indices reduce load. */
 export const QUALITY_PROFILES: readonly QualityProfile[] = [
-  { label: 'full', fps: 30, width: 640, height: 480 },
-  { label: 'reduced', fps: 15, width: 480, height: 360 },
+  { label: 'full', fps: CADENCE.targetFps, cameraFps: 24, width: 640, height: 480 },
+  { label: 'reduced', fps: 10, cameraFps: 15, width: 480, height: 360 },
 ];
 
 export const SLOW_FRAME_MS = 50;

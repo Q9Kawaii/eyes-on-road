@@ -20,7 +20,10 @@ export interface CameraOptions {
   frameRate: number;
 }
 
-export const DEFAULT_CAMERA_OPTIONS: CameraOptions = { width: 640, height: 480, frameRate: 30 };
+/** The picture is analysed at a lower rate, so the camera does not need to run faster than this. */
+export const MAX_CAMERA_FPS = 30;
+
+export const DEFAULT_CAMERA_OPTIONS: CameraOptions = { width: 640, height: 480, frameRate: 24 };
 
 const RECONNECT_BASE_MS = 500;
 const RECONNECT_MAX_MS = 4000;
@@ -104,7 +107,7 @@ export class CameraManager extends Emitter<CameraEvents> {
     const preferred: MediaTrackConstraints = {
       width: { ideal: width },
       height: { ideal: height },
-      frameRate: { ideal: frameRate },
+      frameRate: { ideal: frameRate, max: MAX_CAMERA_FPS },
       ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: 'user' }),
     };
     const fallbacks: MediaStreamConstraints[] = [
