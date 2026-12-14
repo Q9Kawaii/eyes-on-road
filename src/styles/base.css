@@ -20,6 +20,7 @@ body {
   font-family: var(--font-sans);
   font-size: var(--text-md);
   line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -36,8 +37,9 @@ h1,
 h2,
 h3 {
   margin: 0 0 var(--space-3);
-  line-height: 1.2;
-  font-weight: 700;
+  line-height: 1.25;
+  font-weight: 650;
+  letter-spacing: -0.01em;
 }
 
 h1 {
@@ -48,13 +50,22 @@ h2 {
   font-size: var(--text-lg);
 }
 
+h3 {
+  font-size: var(--text-md);
+}
+
 p {
   margin: 0 0 var(--space-4);
   color: var(--color-text-muted);
 }
 
 a {
-  color: var(--color-info);
+  color: var(--color-accent);
+  text-underline-offset: 2px;
+}
+
+a:hover {
+  color: var(--color-accent-strong);
 }
 
 button,
@@ -65,6 +76,7 @@ textarea {
   color: inherit;
 }
 
+/* Buttons: white with a hairline border by default, solid blue for the one primary action. */
 button,
 .button {
   display: inline-flex;
@@ -74,27 +86,38 @@ button,
   min-height: var(--touch-min);
   min-width: var(--touch-min);
   padding: 0 var(--space-5);
-  border: 2px solid var(--color-border);
+  border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-md);
-  background: var(--color-surface-raised);
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-sm);
   font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
   cursor: pointer;
   touch-action: manipulation;
-  transition: background var(--duration-fast) var(--ease-standard),
-    border-color var(--duration-fast) var(--ease-standard);
+  transition:
+    background var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard);
 }
 
-button:hover {
-  border-color: var(--color-text-muted);
+button:hover,
+.button:hover {
+  border-color: var(--color-text-subtle);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
 }
 
-button:active {
-  background: var(--color-border);
+button:active,
+.button:active {
+  background: var(--color-surface-sunken);
 }
 
 button[disabled] {
-  opacity: 0.45;
+  opacity: 0.5;
   cursor: not-allowed;
+  box-shadow: none;
 }
 
 .button-primary {
@@ -103,25 +126,44 @@ button[disabled] {
   color: var(--color-text-on-accent);
 }
 
-.button-primary:hover {
+.button-primary:hover,
+.button-primary:active {
   background: var(--color-accent-strong);
   border-color: var(--color-accent-strong);
+  color: var(--color-text-on-accent);
 }
 
 .button-danger {
-  background: var(--color-danger);
-  border-color: var(--color-danger);
-  color: #1a0204;
+  background: var(--color-danger-text);
+  border-color: var(--color-danger-text);
+  color: #ffffff;
+}
+
+.button-danger:hover,
+.button-danger:active {
+  background: #991b1b;
+  border-color: #991b1b;
+  color: #ffffff;
 }
 
 input,
 select,
 textarea {
   min-height: var(--touch-min);
-  padding: 0 var(--space-4);
-  border: 2px solid var(--color-border);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-md);
   background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+}
+
+input::placeholder {
+  color: var(--color-text-subtle);
+}
+
+input:hover,
+select:hover {
+  border-color: var(--color-text-subtle);
 }
 
 :focus-visible {
@@ -129,11 +171,18 @@ textarea {
   outline-offset: 2px;
 }
 
+input:focus-visible,
+select:focus-visible {
+  outline-offset: 0;
+  border-color: var(--color-focus);
+}
+
 .card {
   padding: var(--space-5);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
 }
 
 .visually-hidden {
@@ -146,6 +195,17 @@ textarea {
   clip: rect(0 0 0 0);
   white-space: nowrap;
   border: 0;
+}
+
+.icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 @media (prefers-reduced-motion: reduce) {
