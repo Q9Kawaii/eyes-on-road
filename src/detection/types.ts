@@ -1,4 +1,5 @@
-export type AlertLevel = 1 | 2 | 3;
+/** 0 is informational (no alarm), 3 is the most severe. */
+export type AlertLevel = 0 | 1 | 2 | 3;
 
 export type DetectionEventType =
   | 'EYES_CLOSED'
@@ -11,7 +12,8 @@ export type DetectionEventType =
   | 'NO_FACE'
   | 'CAMERA_BLOCKED'
   | 'LOW_LIGHT'
-  | 'TAMPER_APP_HIDDEN';
+  | 'TAMPER_APP_HIDDEN'
+  | 'CAMERA_LOST';
 
 export interface DetectionEvent {
   id: string;
@@ -39,13 +41,36 @@ export interface FaceMetrics {
   interOcularPx: number;
 }
 
-export interface FrameMetrics {
+/** Frame luminance summary used for low-light and blocked-camera checks. */
+export interface FrameLight {
+  mean: number;
+  stdDev: number;
+}
+
+/** One engine input. */
+export interface FrameSample {
   /** Monotonic milliseconds. */
-  timestamp: number;
+  t: number;
   face: FaceMetrics | null;
-  phoneDetected: boolean;
-  lowLight: boolean;
-  blocked: boolean;
+  /** Phone detector result for this frame, or null when the detector did not run. */
+  phoneDetected: boolean | null;
+  /** Latest luminance stats, or null when not sampled this frame. */
+  light: FrameLight | null;
+}
+
+export type Sensitivity = 'low' | 'medium' | 'high';
+
+export type DriverState = 'ok' | 'caution' | 'danger';
+
+export interface EngineStatus {
+  state: DriverState;
+  /** 0 (alert) to 100 (severely fatigued). */
+  fatigueScore: number;
+  /** Fraction of the last 60 s with eyes closed, 0 to 1. */
+  perclos: number;
+  /** Blinks per minute over the last 60 s. */
+  blinkRate: number;
+  lastEvent: DetectionEvent | null;
 }
 
 /** Driver-specific neutral values captured during calibration. */
