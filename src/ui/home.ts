@@ -24,6 +24,15 @@ export const homeScreen: ScreenFactory = (ctx) => {
     inAppBanner(),
     summary,
     button('Start trip', () => ctx.navigate({ name: 'setup' }), 'button-primary button-large'),
+    button(
+      'Live detection monitor',
+      () => {
+        // Audio can only start inside a tap.
+        void ctx.alarm.unlock();
+        ctx.navigate({ name: 'live' });
+      },
+      'button-secondary button-large',
+    ),
     el(
       'div',
       { className: 'button-row' },
