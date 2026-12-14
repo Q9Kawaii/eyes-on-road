@@ -35,7 +35,7 @@ function localOnlyNotice(ctx: Ctx): HTMLElement {
   return el(
     'section',
     { className: 'card stack' },
-    el('p', { text: 'Accounts are not available in this build. The app works fully on this device without one.' }),
+    el('p', { className: 'muted', text: 'Accounts are not available in this build. The app works fully on this device without one.' }),
     button('Continue', () => ctx.navigate({ name: 'home' }), 'button-primary'),
   );
 }
@@ -83,11 +83,15 @@ function driverSignInForm(ctx: Ctx): HTMLElement {
   return el(
     'div',
     { className: 'stack' },
-    el('h2', { text: 'Driver sign in' }),
-    el('p', {
-      text: 'Sign in with the company code, Driver ID and PIN from your employer to share trip summaries and alerts. Video never leaves this device.',
-    }),
-    form,
+    el(
+      'section',
+      { className: 'auth-panel' },
+      el('h2', { text: 'Driver sign in' }),
+      el('p', {
+        text: 'Sign in with the company code, Driver ID and PIN from your employer to share trip summaries and alerts. Video never leaves this device.',
+      }),
+      form,
+    ),
     button('Continue without an account', () => ctx.navigate({ name: 'home' }), 'button-quiet'),
   );
 }
@@ -103,8 +107,12 @@ function signedInView(ctx: Ctx): HTMLElement {
     'section',
     { className: 'card stack' },
     el('h2', { text: account.fullName || 'Signed in' }),
-    summaryRow('Company', account.companyName ?? 'None'),
-    account.driverCode ? summaryRow('Driver ID', account.driverCode) : account.email ? summaryRow('Email', account.email) : null,
+    el(
+      'ul',
+      { className: 'list' },
+      summaryRow('Company', account.companyName ?? 'None'),
+      account.driverCode ? summaryRow('Driver ID', account.driverCode) : account.email ? summaryRow('Email', account.email) : null,
+    ),
     el('p', { text: status }),
     button('Done', () => ctx.navigate({ name: 'home' }), 'button-primary'),
     button('Sign out', () => void ctx.signOut(), 'button-quiet'),
@@ -112,5 +120,5 @@ function signedInView(ctx: Ctx): HTMLElement {
 }
 
 function summaryRow(label: string, value: string): HTMLElement {
-  return el('p', {}, el('strong', { text: `${label}: ` }), value);
+  return el('li', { className: 'list-row' }, el('span', { className: 'muted', text: label }), el('strong', { text: value }));
 }
