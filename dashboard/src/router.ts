@@ -1,4 +1,4 @@
-export type RouteName = 'overview' | 'drivers' | 'driver' | 'trip' | 'team';
+export type RouteName = 'overview' | 'drivers' | 'driver' | 'trip' | 'team' | 'accounts' | 'companies';
 
 export interface DashRoute {
   name: RouteName;
@@ -12,6 +12,8 @@ export function parseRoute(hash: string): DashRoute {
   if (first === 'drivers') return second ? { name: 'driver', param: second } : { name: 'drivers', param: null };
   if (first === 'trips' && second) return { name: 'trip', param: second };
   if (first === 'team') return { name: 'team', param: null };
+  if (first === 'accounts') return { name: 'accounts', param: null };
+  if (first === 'companies') return { name: 'companies', param: null };
   return { name: 'overview', param: null };
 }
 
@@ -25,6 +27,10 @@ export function hrefFor(route: DashRoute): string {
       return `#/trips/${encodeURIComponent(route.param ?? '')}`;
     case 'team':
       return '#/team';
+    case 'accounts':
+      return '#/accounts';
+    case 'companies':
+      return '#/companies';
     default:
       return '#/';
   }

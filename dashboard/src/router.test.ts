@@ -8,6 +8,8 @@ describe('parseRoute', () => {
     expect(parseRoute('#/drivers/abc')).toEqual({ name: 'driver', param: 'abc' });
     expect(parseRoute('#/trips/t%201')).toEqual({ name: 'trip', param: 't 1' });
     expect(parseRoute('#/team')).toEqual({ name: 'team', param: null });
+    expect(parseRoute('#/accounts')).toEqual({ name: 'accounts', param: null });
+    expect(parseRoute('#/companies')).toEqual({ name: 'companies', param: null });
   });
 
   it('falls back to the overview for unknown or incomplete paths', () => {
@@ -21,6 +23,8 @@ describe('parseRoute', () => {
       { name: 'driver', param: 'a b' },
       { name: 'trip', param: 'x/y' },
       { name: 'team', param: null },
+      { name: 'accounts', param: null },
+      { name: 'companies', param: null },
     ] as const) {
       expect(parseRoute(hrefFor(route))).toEqual(route);
     }
