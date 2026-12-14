@@ -11,7 +11,8 @@ const MAX_TRIP_EVENTS = 2000;
 const TRIP_COLUMNS =
   'id, company_id, driver_id, started_at, ended_at, source, device, distance_km, fatigue_score_max, fatigue_score_avg, alert_count, created_at';
 const EVENT_COLUMNS = 'id, trip_id, company_id, driver_id, type, level, started_at, duration_ms, metrics, false_alarm, created_at';
-const PROFILE_COLUMNS = 'id, company_id, role, full_name, created_at';
+const PROFILE_COLUMNS = 'id, company_id, role, full_name, driver_code, active, email, created_at';
+const COMPANY_COLUMNS = 'id, name, invite_code, active, created_at';
 
 export interface RangeData {
   trips: DbTrip[];
@@ -19,6 +20,11 @@ export interface RangeData {
   members: DbProfile[];
   /** True when a row cap cut the result short. */
   truncated: boolean;
+}
+
+export interface CompanySummary extends DbCompany {
+  drivers: number;
+  staff: number;
 }
 
 export interface TripDetailData {
@@ -36,7 +42,14 @@ function fail(error: { message: string } | null): void {
  * session, so row level security decides what is returned.
  */
 export class FleetApi {
-  constructor(private readonly client: SupabaseClient) {}
+  /**
+   * `scope` returns the company the platform owner has selected, or null. Everyone
+   * else is limited to their own company by row level security, so null is fine.
+   */
+  constructor(
+    private readonly client: SupabaseClient,
+    private readonly scope: () => string | null = () => null,
+  ) {}
 
   async loadRange(since: Date): Promise<RangeData> {
     const iso = since.toISOString();
@@ -66,20 +79,63 @@ export class FleetApi {
   async loadCompany(companyId: string): Promise<DbCompany | null> {
     const { data, error } = await this.client
       .from('companies')
-      .select('id, name, invite_code, created_at')
+      .select(COMPANY_COLUMNS)
       .eq('id', companyId)
       .maybeSingle<DbCompany>();
     fail(error);
     return data;
   }
 
+  /** Every company with its head count. Only the platform owner can read them all. */
+  async loadCompanies(): Promise<CompanySummary[]> {
+    const [companies, profiles] = await Promise.all([
+      this.client.from('companies').select(COMPANY_COLUMNS).order('name', { ascending: true }).limit(1000).returns<DbCompany[]>(),
+      fetchPages(
+        async (from, to) => {
+          const { data, error } = await this.client.from('profiles').select('company_id, role').range(from, to).returns<{ company_id: string | null; role: Role }[]>();
+          fail(error);
+          return data ?? [];
+        },
+        PAGE_SIZE,
+        20_000,
+      ),
+    ]);
+    fail(companies.error);
+    const counts = new Map<string, { drivers: number; staff: number }>();
+    for (const row of profiles.rows) {
+      if (!row.company_id) continue;
+      const entry = counts.get(row.company_id) ?? { drivers: 0, staff: 0 };
+      if (row.role === 'driver') entry.drivers += 1;
+      else entry.staff += 1;
+      counts.set(row.company_id, entry);
+    }
+    return (companies.data ?? []).map((company) => ({ ...company, drivers: counts.get(company.id)?.drivers ?? 0, staff: counts.get(company.id)?.staff ?? 0 }));
+  }
+
+  /** Creates a company and returns its code. Platform owner only. */
+  async createCompany(name: string): Promise<string> {
+    const { data, error } = await this.client.rpc('create_company', { company_name: name.trim() });
+    fail(error);
+    return String(data);
+  }
+
+  async setCompanyActive(companyId: string, active: boolean): Promise<void> {
+    const { error } = await this.client.from('companies').update({ active }).eq('id', companyId);
+    fail(error);
+  }
+
   async loadMembers(): Promise<DbProfile[]> {
     return (await this.members()).rows;
   }
 
-  async setRole(member: string, role: Exclude<Role, 'admin'>): Promise<void> {
+  async setRole(member: string, role: Role): Promise<void> {
     const { error } = await this.client.rpc('set_member_role', { member, new_role: role });
     fail(error);
+  }
+
+  private scopeFilter(): Record<string, string> {
+    const company = this.scope();
+    return company ? { company_id: company } : {};
   }
 
   private trips(since: string): Promise<Paged<DbTrip>> {
@@ -88,6 +144,7 @@ export class FleetApi {
         const { data, error } = await this.client
           .from('trips')
           .select(TRIP_COLUMNS)
+          .match(this.scopeFilter())
           .gte('started_at', since)
           .order('started_at', { ascending: false })
           .range(from, to)
@@ -106,6 +163,7 @@ export class FleetApi {
         const { data, error } = await this.client
           .from('events')
           .select(EVENT_COLUMNS)
+          .match(this.scopeFilter())
           .gte('started_at', since)
           .order('started_at', { ascending: false })
           .range(from, to)
@@ -124,6 +182,7 @@ export class FleetApi {
         const { data, error } = await this.client
           .from('profiles')
           .select(PROFILE_COLUMNS)
+          .match(this.scopeFilter())
           .order('full_name', { ascending: true })
           .range(from, to)
           .returns<DbProfile[]>();
