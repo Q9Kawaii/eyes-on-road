@@ -40,8 +40,6 @@ export const TIMING = {
   cooldownMs: 6000,
   /** An unresolved alert rises one level after this long at level 1 or 2. */
   persistMs: { 1: 6000, 2: 10_000 },
-  /** A level 1 or 2 alert that stays unresolved stops sounding after this long. */
-  maxPlayMs: { 1: 10_000, 2: 20_000 },
   /** Alerts sound at least this long even for brief events. */
   minPlayMs: { 1: 2500, 2: 3000 },
   vibrateRepeatMs: 4000,
@@ -193,7 +191,6 @@ export class EscalationController {
         alert.levelSince = now;
         if (alert.level === 3) this.latched = true;
       }
-      if (alert.level < 3 && now - alert.levelSince >= TIMING.maxPlayMs[alert.level as 1 | 2]) continue;
       highest = Math.max(highest, alert.level) as AlertLevel;
     }
     const desired: AlertLevel = this.latched ? 3 : highest;
