@@ -103,6 +103,12 @@ export class Outbox {
     return this.flushing;
   }
 
+  /** Forgets everything queued, for example when a different driver signs in. */
+  async clear(): Promise<void> {
+    for (const item of await this.options.storage.list()) await this.options.storage.remove(item.key);
+    await this.notify();
+  }
+
   dispose(): void {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;

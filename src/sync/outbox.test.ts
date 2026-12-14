@@ -245,6 +245,17 @@ describe('Outbox', () => {
     expect(storage.items.size).toBe(0);
   });
 
+  it('can be cleared so queued rows never reach another account', async () => {
+    const { storage, sink, outbox, state } = setup({ context: null });
+    storage.trips.set('t1', tripRecord('t1'));
+    await outbox.enqueueTrip('t1');
+    await outbox.clear();
+    state.context = CONTEXT;
+    await outbox.flush();
+    expect(sink.order).toEqual([]);
+    expect(await outbox.pendingCount()).toBe(0);
+  });
+
   it('never includes image data in any row', async () => {
     const { storage, sink, outbox } = setup();
     storage.trips.set('t1', tripRecord('t1'));
