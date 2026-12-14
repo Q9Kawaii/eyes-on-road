@@ -207,7 +207,8 @@ export class AuthService extends Emitter<{ change: AccountState }> {
 
   async signOut(): Promise<void> {
     this.recovery = false;
-    await this.client?.auth.signOut();
+    // Local scope: only this app on this device. Other sessions of the account (the dashboard) stay signed in.
+    await this.client?.auth.signOut({ scope: 'local' });
     this.writeCache(null);
     this.setState({ ...SIGNED_OUT, available: this.client !== null });
   }
