@@ -134,8 +134,8 @@ button[disabled] {
 }
 
 .button-danger {
-  background: var(--color-danger-text);
-  border-color: var(--color-danger-text);
+  background: #b91c1c;
+  border-color: #b91c1c;
   color: #ffffff;
 }
 
