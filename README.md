@@ -1,10 +1,125 @@
 # EyesOnRoad
 
-Driver drowsiness and distraction monitor. Video is analysed on the device; only events and summary statistics are synchronised to the fleet dashboard.
+EyesOnRoad is a driver drowsiness and distraction monitor. It runs in the browser as an installable web application on a phone in a dashboard stand, or on any computer, Raspberry Pi or head unit with a USB webcam. All video analysis happens on the device. Only alert events and trip summary figures are synchronised to an optional fleet dashboard.
 
-## Development
+Live application: https://eyes-on-road-yash-dingars-projects.vercel.app
+Fleet dashboard: https://eyes-on-road-yash-dingars-projects.vercel.app/dashboard
+
+EyesOnRoad is an assistive tool. It can miss warning signs and it can raise false alarms. It does not replace the attention or judgement of the driver.
+
+## Features
+
+- Detection of closed eyes, microsleeps, rising fatigue (PERCLOS), yawning, head nodding, looking away, phone use, a missing face and a blocked camera.
+- Per-driver calibration, so thresholds are relative to the driver's own open-eye and head-pose baseline. Three sensitivity levels.
+- Escalating alerts: tone, spoken warning, vibration and a full-screen flash, with a latched alarm that needs acknowledgement.
+- Works offline after the first load. Models and WebAssembly files are served from the application itself.
+- Safeguards for real use: screen wake lock, camera recovery, adaptive frame rate, tamper events when the page is hidden.
+- Driver feedback: an alert can be reported as a false alarm, locally and on the dashboard.
+- Fleet dashboard for managers: KPIs, trends, event breakdown, driver table with a risk badge, trip timelines, invite codes and role management.
+- Consent screen, local data export and deletion.
+
+## How it works
+
+```mermaid
+flowchart LR
+  Camera[Camera frames] --> Vision[Face landmarks and phone detection]
+  Vision --> Metrics[Eye, mouth, head and gaze metrics]
+  Metrics --> Engine[Detection engine and calibration]
+  Engine --> Alerts[Alarm, voice, vibration, flash]
+  Engine --> Store[(IndexedDB: trips, events, outbox)]
+  Store --> Outbox[Outbox with retry]
+  Outbox -->|events and summaries only| Backend[(Supabase with row level security)]
+  Backend --> Dashboard[Fleet dashboard]
+```
+
+Frames never leave the vision stage. The engine receives numbers, not images. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Quick start
+
+Requirements: Node.js 22 or newer.
 
     npm install
+    cp .env.example .env     # optional, enables accounts and fleet sync
     npm run dev
 
-Copy `.env.example` to `.env` and provide the Supabase project values.
+The first run downloads the MediaPipe models from Google's official storage and copies the WebAssembly runtime into `public/`. Open the printed address on a device with a camera. Camera access requires HTTPS or `localhost`.
+
+To try it on a phone, deploy a preview build or use a tunnel that provides HTTPS.
+
+## Environment variables
+
+| Variable | Purpose |
+| --- | --- |
+| `VITE_SUPABASE_URL` | Supabase project URL. |
+| `VITE_SUPABASE_ANON_KEY` | Supabase public (anon or publishable) key. |
+
+Both are optional. Without them the driver application runs in local-only mode and the dashboard shows that no backend is connected. Only the public key belongs in the client. Access control is enforced by row level security. Apply the SQL files in `supabase/migrations` in order.
+
+## Deploy
+
+The project deploys to Vercel as a static Vite build.
+
+1. Import the repository in Vercel. The framework preset is Vite.
+2. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
+3. If you use your own Supabase project, update the host in the `connect-src` directive in `vercel.json`.
+4. Push to `main`. `vercel.json` provides the security headers and rewrites `/dashboard` to the dashboard page.
+
+## Project structure
+
+    src/            Driver application
+      app/          Entry point, router, state store, trip session
+      camera/       Device selection and recovery
+      vision/       Landmarks, phone detection, metrics, frame quality
+      detection/    Calibration, PERCLOS, engine, fatigue score
+      alerts/       Alarm, voice, haptics, flash, escalation
+      storage/      IndexedDB schema and access
+      sync/         Supabase client, authentication, outbox
+      platform/     Wake lock, battery, performance, visibility, in-app browser detection
+      ui/           Screens
+      shared/       Types and helpers shared with the dashboard
+    dashboard/      Fleet dashboard (separate page, same build)
+    supabase/       SQL migrations
+    scripts/        Model download, icon generation
+    tests/e2e/      Browser tests
+    docs/           Documentation
+
+## Testing
+
+    npm run typecheck
+    npm test             # unit tests
+    npm run test:e2e     # builds, then runs Chromium with a fake camera
+
+See [docs/TESTING.md](docs/TESTING.md) for the in-car checklist and the plan for evaluating accuracy on public datasets.
+
+## Privacy
+
+- Video is analysed in memory on the device. No image or video is stored or transmitted.
+- Local storage holds settings, the calibration baseline, trip summaries and event records.
+- With an account in a company, event records and trip summaries are sent to that company's managers. Drivers see only their own data.
+- The Settings screen exports or deletes all local data.
+
+Details are in [docs/SECURITY.md](docs/SECURITY.md).
+
+## Limitations
+
+- Accuracy depends on lighting, camera placement, glasses and sunglasses. Ordinary cameras struggle at night without a light on the face.
+- A browser cannot run reliably in the background. If the page is hidden, monitoring stops and the app records a tamper event.
+- Thresholds are based on published ranges and have not been validated on a large driving dataset. See the evaluation plan.
+- Phone detection uses a small general object model and can miss a phone held low or out of view.
+- iOS has no vibration API.
+
+## Roadmap
+
+- Offline evaluation tool against public datasets, with reported precision and recall per event type.
+- Optional second camera for road-facing context.
+- Per-company thresholds and alert policies.
+- Push notifications and email digests for managers.
+- Native wrapper for stricter background execution.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+MIT. See [LICENSE](LICENSE).
