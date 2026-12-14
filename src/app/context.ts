@@ -10,6 +10,8 @@ import { DRIVER_SESSION_MESSAGE, driverSessionProblem, isDriverSession } from '.
 import { AuthService } from '../sync/auth';
 import { Outbox } from '../sync/outbox';
 import { createSupabaseSink } from '../sync/remote';
+import { createLiveStatusSink } from '../sync/liveStatusSink';
+import type { LivePushConfig } from './livePublisher';
 import { getSupabase } from '../sync/supabase';
 import type { Baseline } from '../detection/types';
 import { closeOpenTrips } from '../storage/trips';
@@ -46,6 +48,8 @@ export interface AppContext {
   reload(): Promise<void>;
   /** True when finished trips should be queued for synchronisation. */
   syncEnabled(): boolean;
+  /** Where a session publishes its live status, or null without a backend or a signed in driver. */
+  livePush(): LivePushConfig | null;
 }
 
 const ALERT_SETTINGS_TIMEOUT_MS = 3000;
@@ -158,6 +162,16 @@ export function createContext(router: Router): AppContext {
       store.set({ settings, profile, baseline: lookup.baseline, baselineOutdated: lookup.outdated, loaded: true });
     },
     syncEnabled: () => outbox !== null && store.state.account.signedIn,
+    livePush: () => {
+      if (!client || !isDriverSession(auth.state)) return null;
+      return {
+        sink: createLiveStatusSink(client),
+        identity: () => {
+          const { userId, companyId } = auth.state;
+          return userId && companyId && isDriverSession(auth.state) ? { driverId: userId, companyId } : null;
+        },
+      };
+    },
   };
   return ctx;
 }

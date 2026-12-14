@@ -5,11 +5,12 @@ import type { Haptics } from '../alerts/haptics';
 import type { Voice } from '../alerts/voice';
 import type { CameraState } from '../camera/CameraManager';
 import { DetectionEngine } from '../detection/engine';
+import type { DebugFrame } from '../detection/debug';
 import { DetectionPipeline } from '../detection/pipeline';
 import { isAttentive } from '../detection/debug';
 import type { Baseline, DetectionEvent, DetectionEventType, EngineStatus } from '../detection/types';
 import { clearBackgroundNotification, notifyBackgrounded } from '../platform/notifications';
-import { BatteryMonitor } from '../platform/battery';
+import { BatteryMonitor, type BatteryInfo } from '../platform/battery';
 import { AdaptiveQuality } from '../platform/performance';
 import { VisibilityMonitor } from '../platform/visibility';
 import { WakeLockManager } from '../platform/wakeLock';
@@ -20,6 +21,9 @@ import type { AppSettings, TripRecord } from '../storage/db';
 import { listEventsForTrip, saveEvent, saveTrip } from '../storage/trips';
 import { getFaceDelegate } from '../vision/delegate';
 import { flagFalseAlarm } from './feedback';
+import { LivePublisher, type LivePushConfig } from './livePublisher';
+import { snapshotFromMonitor } from './liveSnapshot';
+import type { LiveReadings, LiveState } from '../shared/liveStatus';
 import type { MonitorEnvironment, MonitorFeed, MonitorSource } from './monitorFeed';
 import type { Outbox } from '../sync/outbox';
 import type { VisionRuntime } from './runtime';
@@ -48,6 +52,8 @@ export interface TripSessionDeps {
   outbox: Outbox | null;
   settings: AppSettings;
   baseline: Baseline;
+  /** Where to publish the live status for the fleet dashboard. Null when signed out or without a backend. */
+  live?: LivePushConfig | null;
 }
 
 const HUD_INTERVAL_MS = 500;
@@ -82,6 +88,10 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
   /** Not tracked for webcams, which have no motion sensors to speak of. */
   private mountMode: 'active' | 'unavailable' | 'off' = 'off';
   private lastHud: HudState | null = null;
+  private publisher: LivePublisher | null = null;
+  private lastFrame: DebugFrame | null = null;
+  private batteryInfo: BatteryInfo | null = null;
+  private detectionPaused = false;
   /** Optional live view of the detectors, for the monitor panel on the drive screen. */
   private feed: MonitorFeed | null = null;
   /** Alerts flagged while their event was still open and not yet stored. */
@@ -144,6 +154,7 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
       onUpdate: (update) => this.handleUpdate(update.started, update.ended),
       onFrame: (ms, now) => this.quality.report(ms, now),
       onDebug: (frame) => {
+        this.lastFrame = frame;
         const state = this.engine.getDebugState();
         this.escalation.observe(isAttentive(state));
         this.feed?.onFrame(frame, state);
@@ -152,7 +163,11 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
     this.pipeline.start();
 
     this.visibility.start();
-    void this.battery.start((info) => this.quality.setBattery(info, performance.now()));
+    void this.battery.start((info) => {
+      this.batteryInfo = info;
+      this.quality.setBattery(info, performance.now());
+    });
+    this.startLivePublishing();
     this.unsubscribers.push(
       runtime.camera.on('state', (state) => this.handleCameraState(state)),
       runtime.camera.on('unrecovered', () => this.handleCameraLost()),
@@ -174,6 +189,7 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
 
   /** Stops analysing frames, for example while the driver recalibrates. The trip clock and the camera keep running. */
   pauseDetection(): void {
+    this.detectionPaused = true;
     this.pipeline?.stop();
     this.escalation.reset();
     this.deps.alarm.stop();
@@ -185,6 +201,7 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
 
   /** Continues detection, optionally with a new baseline. Passing none keeps the current one. */
   resumeDetection(baseline?: Baseline): void {
+    this.detectionPaused = false;
     if (baseline) {
       this.engine.setBaseline(baseline);
       // The phone may have been moved to a new position, so the stand reference is taken again.
@@ -244,6 +261,9 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
     this.running = false;
     this.pipeline?.stop();
     this.visibility.stop();
+    // Marks the driver as no longer live. The attempt runs on its own and never holds up ending the trip.
+    void this.publisher?.stop();
+    this.publisher = null;
     this.motion?.stop();
     this.battery.stop();
     for (const unsubscribe of this.unsubscribers.splice(0)) unsubscribe();
@@ -276,7 +296,10 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
   }
 
   private handleUpdate(started: readonly DetectionEvent[], ended: readonly DetectionEvent[]): void {
-    for (const event of started) this.escalation.handleStart(event);
+    for (const event of started) {
+      this.escalation.handleStart(event);
+      this.noteLive(event);
+    }
     for (const event of ended) {
       this.escalation.handleEnd(event);
       void this.persist(event);
@@ -289,6 +312,7 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
     void clearBackgroundNotification();
     if (!this.running) return;
     const event = this.engine.recordEvent('TAMPER_APP_HIDDEN', 1, at - hiddenMs, hiddenMs);
+    this.noteLive(event);
     void this.persist(event);
     this.resume = { hiddenMs };
     this.publish();
@@ -307,6 +331,7 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
     const lostAt = this.cameraLostAt ?? performance.now();
     this.cameraLostAt = lostAt;
     this.cameraLostEvent = this.engine.recordEvent('CAMERA_LOST', 2, lostAt);
+    this.noteLive(this.cameraLostEvent);
     this.escalation.handleStart(this.cameraLostEvent);
   }
 
@@ -354,6 +379,7 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
         faceLost,
       });
       this.escalation.handleStart(this.mountEvent);
+      this.noteLive(this.mountEvent);
     } else if (this.mountEvent) {
       const finished = { ...this.mountEvent, durationMs: Math.max(0, transition.durationMs) };
       this.mountEvent = null;
@@ -361,6 +387,41 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
       void this.persist(finished);
     }
     this.publish();
+  }
+
+  private startLivePublishing(): void {
+    const live = this.deps.live;
+    if (!live) return;
+    this.publisher = new LivePublisher({
+      ...live,
+      tripId: this.tripId,
+      startedAt: this.startedAtIso,
+      readings: () => this.liveReadings(),
+      state: () => this.liveState(),
+      isOnline: () => navigator.onLine,
+    });
+    this.publisher.start();
+  }
+
+  private liveState(): LiveState {
+    if (this.detectionPaused) return 'calibrating';
+    const camera = this.deps.runtime.camera.state;
+    return camera === 'reconnecting' || camera === 'failed' ? 'paused' : 'driving';
+  }
+
+  private liveReadings(): Partial<LiveReadings> {
+    if (!this.lastFrame) return {};
+    return snapshotFromMonitor({
+      source: this,
+      s: this.engine.getDebugState(),
+      frame: this.lastFrame,
+      battery: this.batteryInfo,
+      events: this.publisher?.events ?? [],
+    });
+  }
+
+  private noteLive(event: DetectionEvent): void {
+    this.publisher?.noteEvent({ type: event.type, level: event.level, at: event.startedAt });
   }
 
   private async persist(event: DetectionEvent): Promise<void> {

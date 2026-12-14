@@ -1,7 +1,9 @@
 import type { BatteryInfo } from '../platform/battery';
-import type { EngineDebugState } from '../detection/debug';
+import type { DebugFrame, EngineDebugState } from '../detection/debug';
 import type { DetectionEventType } from '../detection/types';
 import type { MountState } from '../sensors/mount';
+import type { MonitorSource } from './monitorFeed';
+import { EVENT_TYPES } from '../shared/dbTypes';
 import { LIVE_READINGS_MAX_BYTES, type LiveEventBrief, type LiveReadings, type StandReading } from '../shared/liveStatus';
 
 export const LIVE_EVENT_COUNT = 5;
@@ -78,4 +80,31 @@ export function readingsSize(readings: LiveReadings): number {
 
 export function withinLimit(readings: LiveReadings): boolean {
   return readingsSize(readings) <= LIVE_READINGS_MAX_BYTES;
+}
+
+export interface MonitorSnapshotInput {
+  source: MonitorSource;
+  s: Readonly<EngineDebugState>;
+  frame: DebugFrame | null;
+  battery: BatteryInfo | null;
+  events: readonly LiveEventBrief[];
+  offline?: boolean;
+  speedKmh?: number | null;
+}
+
+/** Snapshot of a running session, using the same sources the live monitor reads. */
+export function snapshotFromMonitor(input: MonitorSnapshotInput): LiveReadings {
+  const { source, frame } = input;
+  return buildLiveSnapshot({
+    s: input.s,
+    ear: frame?.face?.ear ?? null,
+    fps: frame?.fps ?? 0,
+    phoneSeen: (frame?.phoneScore ?? 0) > 0,
+    active: EVENT_TYPES.filter((type) => source.isActive(type)),
+    mount: source.environment().mount ?? null,
+    battery: input.battery,
+    events: input.events,
+    ...(input.offline === undefined ? {} : { offline: input.offline }),
+    ...(input.speedKmh === undefined ? {} : { speedKmh: input.speedKmh }),
+  });
 }

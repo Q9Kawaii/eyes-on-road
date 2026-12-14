@@ -46,7 +46,7 @@ export interface DbEvent {
   level: number;
   started_at: string;
   duration_ms: number;
-  metrics: Record<string, number>;
+  metrics: Record<string, number | string>;
   false_alarm: boolean;
   created_at: string;
 }

@@ -26,7 +26,8 @@ export interface DetectionEvent {
   /** ISO 8601 timestamp. */
   startedAt: string;
   durationMs: number;
-  metrics: Record<string, number>;
+  /** Numbers measured for the event. A few events also carry a short text such as a reason. */
+  metrics: Record<string, number | string>;
   /** Set by the driver when the alert was unwarranted. */
   falseAlarm?: boolean;
 }

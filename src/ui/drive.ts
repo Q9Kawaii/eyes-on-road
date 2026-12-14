@@ -342,6 +342,7 @@ export const driveScreen: ScreenFactory = (ctx) => {
       haptics: ctx.haptics,
       flash: ctx.flash,
       outbox: ctx.syncEnabled() ? ctx.outbox : null,
+      live: ctx.livePush(),
       settings,
       baseline: baseline.baseline,
     });

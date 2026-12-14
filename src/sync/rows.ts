@@ -28,7 +28,7 @@ export interface EventRow {
   level: number;
   started_at: string;
   duration_ms: number;
-  metrics: Record<string, number>;
+  metrics: Record<string, number | string>;
 }
 
 const MAX_DEVICE_LENGTH = 200;

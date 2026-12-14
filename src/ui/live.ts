@@ -153,6 +153,7 @@ export const liveScreen: ScreenFactory = (ctx) => {
     stopSession();
     view.reset();
     ctx.alarm.setVolume(ctx.store.state.settings.volume);
+    const live = ctx.livePush();
     const next = new LiveSession({
       runtime,
       alarm: ctx.alarm,
@@ -161,6 +162,7 @@ export const liveScreen: ScreenFactory = (ctx) => {
       sensitivity: ctx.store.state.settings.sensitivity,
       feed: view.feed,
       onAlertLevel: showAlertLevel,
+      live,
     });
     next.setSound(soundOn);
     session = next;
@@ -169,7 +171,9 @@ export const liveScreen: ScreenFactory = (ctx) => {
       if (disposed || session !== next) return;
       view.attach(next);
       recalibrateButton.disabled = false;
-      status.textContent = 'Monitoring. Nothing on this screen is saved or uploaded.';
+      status.textContent = live
+        ? 'Monitoring. Detector readouts are shared live with your employer. No video or images leave this phone.'
+        : 'Monitoring. Nothing on this screen is saved or uploaded.';
     } catch {
       session = null;
       errorText.textContent = 'Monitoring could not be started. Reload the page and try again.';
