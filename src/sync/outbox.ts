@@ -11,6 +11,8 @@ export interface RemoteError {
 export interface RemoteSink {
   upsertTrip(row: TripRow): Promise<RemoteError | null>;
   insertEvent(row: EventRow): Promise<RemoteError | null>;
+  /** Runs: update events set false_alarm = true where id = eventId. */
+  markFalseAlarm(eventId: string): Promise<RemoteError | null>;
 }
 
 export interface OutboxStorage {
@@ -48,6 +50,11 @@ export const BACKOFF_BASE_MS = 2000;
 export const BACKOFF_MAX_MS = 5 * 60_000;
 /** Postgres unique violation: the row already exists, so the earlier send succeeded. */
 export const DUPLICATE_KEY = '23505';
+
+/** Reported by the sink when an update matched no row. */
+export const EVENT_NOT_FOUND = 'EVENT_NOT_FOUND';
+/** A feedback update that still finds no event after this many tries is discarded. */
+export const MAX_FEEDBACK_ATTEMPTS = 8;
 
 export type Outcome = 'success' | 'retry' | 'drop';
 
@@ -88,6 +95,11 @@ export class Outbox {
 
   async enqueueEvent(event: DetectionEvent): Promise<void> {
     await this.enqueue({ key: `event:${event.id}`, kind: 'event', recordId: event.id, tripId: event.tripId });
+  }
+
+  /** Queues the update that flags an already stored event as a false alarm. */
+  async enqueueFalseAlarm(eventId: string, tripId: string): Promise<void> {
+    await this.enqueue({ key: `feedback:${eventId}`, kind: 'feedback', recordId: eventId, tripId });
   }
 
   async pendingCount(): Promise<number> {
@@ -139,15 +151,22 @@ export class Outbox {
     const { storage } = this.options;
     const items = await storage.list();
     const tripsQueued = new Set(items.filter((i) => i.kind === 'trip').map((i) => i.tripId));
+    const eventsQueued = new Set(items.filter((i) => i.kind === 'event').map((i) => i.recordId));
     const ordered = [...items].sort((a, b) => rank(a) - rank(b) || a.createdAt - b.createdAt);
 
     for (const item of ordered) {
       if (item.nextAttemptAt > this.now()) continue;
       // Events wait until their trip row is on the server.
       if (item.kind === 'event' && tripsQueued.has(item.tripId)) continue;
+      // A false alarm update needs its event row on the server first.
+      if (item.kind === 'feedback' && (eventsQueued.has(item.recordId) || tripsQueued.has(item.tripId))) continue;
 
       const error = await this.send(item, context);
       const outcome = classify(error);
+      if (outcome === 'retry' && item.kind === 'feedback' && error?.code === EVENT_NOT_FOUND && item.attempts + 1 >= MAX_FEEDBACK_ATTEMPTS) {
+        await this.removeIfUnchanged(item);
+        continue;
+      }
       if (outcome === 'retry') {
         result.failed += 1;
         await this.schedule(item);
@@ -158,6 +177,7 @@ export class Outbox {
       if (outcome === 'success') result.sent += 1;
       await this.removeIfUnchanged(item);
       if (item.kind === 'trip') tripsQueued.delete(item.tripId);
+      if (item.kind === 'event') eventsQueued.delete(item.recordId);
     }
   }
 
@@ -170,7 +190,9 @@ export class Outbox {
         return trip ? await sink.upsertTrip(toTripRow(trip, context)) : null;
       }
       const event = await storage.getEvent(item.recordId);
-      return event ? await sink.insertEvent(toEventRow(event, context)) : null;
+      if (!event) return null;
+      if (item.kind === 'feedback') return event.falseAlarm ? await sink.markFalseAlarm(event.id) : null;
+      return await sink.insertEvent(toEventRow(event, context));
     } catch (error) {
       return { message: error instanceof Error ? error.message : 'Network error' };
     }
@@ -209,6 +231,8 @@ export class Outbox {
   }
 }
 
+const RANKS: Record<OutboxItem['kind'], number> = { trip: 0, event: 1, feedback: 2 };
+
 function rank(item: OutboxItem): number {
-  return item.kind === 'trip' ? 0 : 1;
+  return RANKS[item.kind];
 }

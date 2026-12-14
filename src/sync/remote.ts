@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { RemoteError, RemoteSink } from './outbox';
+import { EVENT_NOT_FOUND, type RemoteError, type RemoteSink } from './outbox';
 
 function toRemoteError(error: { code?: string; message: string } | null): RemoteError | null {
   if (!error) return null;
@@ -16,6 +16,12 @@ export function createSupabaseSink(client: SupabaseClient): RemoteSink {
     async insertEvent(row) {
       const { error } = await client.from('events').insert(row);
       return toRemoteError(error);
+    },
+    async markFalseAlarm(eventId) {
+      const { data, error } = await client.from('events').update({ false_alarm: true }).eq('id', eventId).select('id');
+      if (error) return toRemoteError(error);
+      // Row level security hides rows the caller may not update, so no row means the event is not on the server yet.
+      return data.length === 0 ? { code: EVENT_NOT_FOUND, message: 'The event is not on the server yet.' } : null;
     },
   };
 }

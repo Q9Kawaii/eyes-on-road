@@ -43,7 +43,7 @@ export interface TripRecord {
   alertsByType: Record<string, number>;
 }
 
-export type OutboxKind = 'trip' | 'event';
+export type OutboxKind = 'trip' | 'event' | 'feedback';
 
 export interface OutboxItem {
   /** Unique per record, for example "trip:<uuid>". Re-enqueueing replaces the item. */
