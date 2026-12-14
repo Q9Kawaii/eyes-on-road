@@ -1,0 +1,163 @@
+import type { FaceMetrics } from './types';
+
+/** A normalised landmark. Coordinates are 0 to 1 across the frame. */
+export interface LandmarkPoint {
+  x: number;
+  y: number;
+  z?: number;
+}
+
+/** A phone detection box in video pixels. */
+export interface PhoneBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  score: number;
+}
+
+/**
+ * Per-frame data the pipeline hands to a live view. The object and its arrays
+ * are reused between frames, so a consumer must copy anything it keeps.
+ */
+export interface DebugFrame {
+  /** Sample time, the same clock the engine uses. */
+  t: number;
+  face: FaceMetrics | null;
+  landmarks: readonly LandmarkPoint[] | null;
+  /** Result of the most recent phone detector run, held until the next run. */
+  phoneBoxes: readonly PhoneBox[];
+  /** Best score of the most recent run, 0 when nothing was found. */
+  phoneScore: number;
+  /** False when the object model is not available. */
+  phoneAvailable: boolean;
+  videoWidth: number;
+  videoHeight: number;
+  processingMs: number;
+  fps: number;
+}
+
+export function createDebugFrame(): DebugFrame {
+  return {
+    t: 0,
+    face: null,
+    landmarks: null,
+    phoneBoxes: [],
+    phoneScore: 0,
+    phoneAvailable: false,
+    videoWidth: 0,
+    videoHeight: 0,
+    processingMs: 0,
+    fps: 0,
+  };
+}
+
+/**
+ * Live values of every engine detector, refreshed on each update. The engine
+ * returns one shared instance, so readers must not keep a reference across frames.
+ * Durations are in milliseconds on the sample clock.
+ */
+export interface EngineDebugState {
+  t: number;
+  faceVisible: boolean;
+
+  // Eyes, blinks, microsleep.
+  earThreshold: number;
+  /** Eyes below the threshold in the latest frame. */
+  eyesClosed: boolean;
+  /** True for a short time after any closure, so a fast blink stays visible. */
+  eyesClosedLatched: boolean;
+  /** Length of the current closure, 0 while the eyes are open. */
+  closedMs: number;
+  /** Length of the most recently finished closure. */
+  lastClosureMs: number;
+  eyesClosedLimitMs: number;
+  microsleepLimitMs: number;
+  blinkCount: number;
+  /** Blinks per minute, null while there is too little data. */
+  blinkRate: number | null;
+  /** True for a short time after each blink. */
+  blinkLatched: boolean;
+  lastBlinkMs: number;
+  perclos: number;
+  perclosWarm: boolean;
+
+  // Yawn.
+  marThreshold: number;
+  mouthOpen: boolean;
+  yawnMs: number;
+  yawnLimitMs: number;
+  /** Yawns inside the last ten minutes. */
+  yawnsRecent: number;
+
+  // Head pose.
+  yawDelta: number;
+  pitchDelta: number;
+  nodMs: number;
+  nodLimitMs: number;
+
+  // Gaze.
+  lookingAway: boolean;
+  awayMs: number;
+  awayLimitMs: number;
+  awayLevel2LimitMs: number;
+
+  // Phone.
+  phoneMs: number;
+  phoneLimitMs: number;
+  phoneActive: boolean;
+
+  // Face presence and camera quality.
+  faceLostMs: number;
+  faceLostLimitMs: number;
+  luminance: number | null;
+  lowLight: boolean;
+  blocked: boolean;
+
+  fatigueScore: number;
+  /** Highest level among open events. */
+  maxLevel: number;
+}
+
+export function createEngineDebugState(): EngineDebugState {
+  return {
+    t: 0,
+    faceVisible: false,
+    earThreshold: 0,
+    eyesClosed: false,
+    eyesClosedLatched: false,
+    closedMs: 0,
+    lastClosureMs: 0,
+    eyesClosedLimitMs: 0,
+    microsleepLimitMs: 0,
+    blinkCount: 0,
+    blinkRate: null,
+    blinkLatched: false,
+    lastBlinkMs: 0,
+    perclos: 0,
+    perclosWarm: false,
+    marThreshold: 0,
+    mouthOpen: false,
+    yawnMs: 0,
+    yawnLimitMs: 0,
+    yawnsRecent: 0,
+    yawDelta: 0,
+    pitchDelta: 0,
+    nodMs: 0,
+    nodLimitMs: 0,
+    lookingAway: false,
+    awayMs: 0,
+    awayLimitMs: 0,
+    awayLevel2LimitMs: 0,
+    phoneMs: 0,
+    phoneLimitMs: 0,
+    phoneActive: false,
+    faceLostMs: 0,
+    faceLostLimitMs: 0,
+    luminance: null,
+    lowLight: false,
+    blocked: false,
+    fatigueScore: 0,
+    maxLevel: 0,
+  };
+}
