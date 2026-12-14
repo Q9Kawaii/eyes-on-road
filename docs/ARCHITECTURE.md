@@ -24,14 +24,14 @@ The engine is a pure state machine: it receives per-frame metrics with a timesta
 
 | Event | Rule at medium sensitivity |
 | --- | --- |
-| EYES_CLOSED | Eye aspect ratio below 75 percent of baseline for 1.8 s |
-| MICROSLEEP | Eyes closed for 2.5 s |
+| EYES_CLOSED | The eyes-closed decision (see below) holds for 1.8 s |
+| MICROSLEEP | The eyes-closed decision holds continuously for 2.5 s |
 | FATIGUE | PERCLOS over 60 s at 0.20 (level 1) or 0.30 (level 2) once 60 s of data exists, or three yawns in ten minutes |
 | YAWN | Mouth opening above 0.6 for 1.5 s |
-| HEAD_NOD | Pitch 20 degrees from baseline for 1.5 s |
+| HEAD_NOD | Head dropped 20 degrees below the baseline pitch for 1.5 s with the eyes closing or blinking (blink score 0.4 or more) for at least 0.4 s of it, or two quick drops and recoveries within 8 s |
 | LOOK_AWAY | Yaw beyond 35 degrees or gaze off road for 3.5 s (level 1) or 6 s (level 2) |
 | PHONE_USE | Phone visible for 2.5 s within a 4 s window |
-| LOOKING_AT_PHONE | Eyes on the phone screen or a phone in the lap for 1.5 s (see below), level 2 |
+| LOOKING_AT_PHONE | Eyes on the phone screen or a phone in the lap for 2.5 s (see below), level 2 |
 | NO_FACE | No face for 5 s |
 | CAMERA_BLOCKED | Dark uniform frame without a face for 3 s |
 | LOW_LIGHT | Low luminance for 5 s, once per trip |
@@ -40,13 +40,24 @@ The engine is a pure state machine: it receives per-frame metrics with a timesta
 
 Low sensitivity multiplies durations by 1.4 and high by 0.7. A blink shorter than 400 ms is not an event. A fatigue score from 0 to 100 combines PERCLOS, yawn rate, event counts and blink rate deviation.
 
+### Eyes closed
+
+One decision, `readEyes` in `src/detection/eyes.ts`, feeds EYES_CLOSED, MICROSLEEP, PERCLOS and blink counting. `FaceMetrics.blink` is the mean of the `eyeBlinkLeft` and `eyeBlinkRight` blendshapes, and calibration stores the median open-eye value as `blinkOpen` (baseline version 4, so drivers recalibrate once). The eyes are closed when
+
+- the blink score is at least `max(0.5, blinkOpen + 0.3)` and EAR is below 85 percent of the baseline EAR, or
+- EAR alone is below 55 percent of the baseline EAR (this hard floor keeps working when no blendshapes are available).
+
+While the eyes point 0.25 or more below the road baseline, the EAR-only branch is ignored unless the blink score also agrees: lowered lids from looking down at a screen reduce EAR without a blink. The thresholds are in `RULES` in `src/detection/config.ts`. Microsleep needs the decision to hold continuously. Below 10 frames per second a single open frame ends a closure, above it a 150 ms release hold absorbs noise. While LOOKING_AT_PHONE is active, EYES_CLOSED, MICROSLEEP, HEAD_NOD and LOOK_AWAY are held off and PERCLOS does not count those frames as closed.
+
+Sign conventions: gazeV is positive upwards, so a high `eyeLookDown` score gives a negative gazeV and "gaze below the baseline" is a negative difference (the live monitor shows it as a positive amount). Head pitch from the transformation matrix is negative when the head tips down, so a drop is a negative difference from the baseline pitch. Both are fixed by tests in `src/vision/metrics.test.ts`.
+
 ### Looking at the phone
 
 `readLookAtPhone` (`src/detection/lookAtPhone.ts`) is pure and classifies each frame as `no`, `screen` or `lap`. The baseline is the driver looking at the road, and the phone sits on the windscreen, usually to one side. Thresholds are in `LOOK_PHONE` in `src/detection/config.ts`.
 
 - Screen: the face points almost straight into the camera (absolute yaw under 12 degrees and absolute pitch under 15 degrees, in camera terms) and the eyes are centred on it (absolute gazeH and gazeV under 0.2), while the road baseline is clearly off-axis (baseline yaw of 15 degrees or more, or a baseline gaze offset of 0.25 or more).
-- Lap or hand: the eyes point down, that is the vertical gaze is 0.35 or more below the road baseline, or the head pitch differs from the baseline by more than 20 degrees together with a gaze drop of at least 0.15. Closed eyes are excluded and stay with EYES_CLOSED and HEAD_NOD. "Down" comes from the `eyeLookDown` blendshapes through gazeV, which are unambiguous; the pitch sign from the transformation matrix is unverified, so pitch only supports a gaze drop and never counts alone. When the phone object detector has the phone in view (PHONE_USE is active), a gaze drop of 0.15 is enough.
-- The state must hold for 1.5 s (scaled by sensitivity) before LOOKING_AT_PHONE starts. It has an 8 s cooldown like LOOK_AWAY and is spoken as "Eyes on the road". While the state is not `no`, the look-away condition is held off, so one glance never raises both events.
+- Lap or hand: the eyes point down, that is the vertical gaze is 0.35 or more below the road baseline, or the head is tipped down (negative pitch) more than 20 degrees beyond the baseline together with a gaze drop of at least 0.15. Closed eyes, by the decision above, are excluded and stay with EYES_CLOSED. A driver who is awake and stares at the phone with lowered lids is looking at the phone, not asleep and not nodding. "Down" comes from the `eyeLookDown` blendshapes through gazeV; pitch only supports a gaze drop and never counts alone. When the phone object detector has the phone in view (PHONE_USE is active), a gaze drop of 0.15 is enough.
+- The state must hold for 2.5 s (scaled by sensitivity, so a brief glance raises nothing) before LOOKING_AT_PHONE starts. It has an 8 s cooldown like LOOK_AWAY and is spoken as "Eyes on the road". While the state is not `no`, the look-away condition is held off, so one glance never raises both events.
 
 Limitation: when the calibrated road view is near the camera axis, the phone is in the line of sight, and looking at its screen cannot be told apart from looking at the road. The screen case is then disabled. The engine reports this in its debug state (`lookPhoneScreenAvailable`), and the Looking at phone card says so. The lap case still works.
 

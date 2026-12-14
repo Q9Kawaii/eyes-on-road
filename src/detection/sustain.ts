@@ -9,7 +9,12 @@ export class Sustain {
   /** Duration of the episode that ended during the latest update, else 0. */
   endedDurationMs = 0;
 
-  constructor(private readonly releaseHoldMs: number) {}
+  constructor(private releaseHoldMs: number) {}
+
+  /** Changes how long a false reading is tolerated. Zero makes every false reading end the episode. */
+  setReleaseHold(ms: number): void {
+    this.releaseHoldMs = ms;
+  }
 
   /** Returns how long the condition has held, in ms (0 when inactive). */
   update(t: number, condition: boolean): number {

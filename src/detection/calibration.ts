@@ -65,6 +65,7 @@ export function computeBaseline(faces: readonly FaceMetrics[], totalSamples: num
     ok: true,
     baseline: {
       earOpen,
+      blinkOpen: median(faces.map((f) => f.blink)),
       marRest: median(faces.map((f) => f.mar)),
       pitch: median(faces.map((f) => f.pitch)),
       yaw,

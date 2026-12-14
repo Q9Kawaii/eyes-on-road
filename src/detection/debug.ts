@@ -1,4 +1,5 @@
 import { RULES } from './config';
+import type { ClosedBy } from './eyes';
 import type { LookAtPhoneState } from './lookAtPhone';
 import type { FaceMetrics } from './types';
 
@@ -77,9 +78,17 @@ export interface EngineDebugState {
   faceVisible: boolean;
 
   // Eyes, blinks, microsleep.
+  /** EAR below this closes the eyes on its own. */
   earThreshold: number;
-  /** Eyes below the threshold in the latest frame. */
+  /** EAR below this closes the eyes when the blink score also reaches blinkThreshold. */
+  earSoftThreshold: number;
+  /** Mean eyeBlink blendshape score of the latest frame, 0 without a face. */
+  blink: number;
+  blinkThreshold: number;
+  /** The closed decision of the latest frame, which also feeds PERCLOS and blink counting. */
   eyesClosed: boolean;
+  /** Which branch closed the eyes, or null when they count as open (or the phone stretch holds it off). */
+  closedBy: ClosedBy;
   /** True for a short time after any closure, so a fast blink stays visible. */
   eyesClosedLatched: boolean;
   /** Length of the current closure, 0 while the eyes are open. */
@@ -161,7 +170,11 @@ export function createEngineDebugState(): EngineDebugState {
     t: 0,
     faceVisible: false,
     earThreshold: 0,
+    earSoftThreshold: 0,
+    blink: 0,
+    blinkThreshold: 0,
     eyesClosed: false,
+    closedBy: null,
     eyesClosedLatched: false,
     closedMs: 0,
     lastClosureMs: 0,

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DetectionEngine, type EngineUpdate } from './engine';
 import type { Baseline, DetectionEvent, DetectionEventType, FaceMetrics, FrameLight, Sensitivity } from './types';
 
-const BASELINE: Baseline = { earOpen: 0.3, marRest: 0.1, pitch: 0, yaw: 0, gazeH: 0, gazeV: 0 };
+const BASELINE: Baseline = { earOpen: 0.3, blinkOpen: 0.05, marRest: 0.1, pitch: 0, yaw: 0, gazeH: 0, gazeV: 0 };
 const STEP = 33;
 const BRIGHT: FrameLight = { mean: 120, stdDev: 40 };
 
@@ -20,6 +20,9 @@ function face(overrides: Partial<FaceMetrics> = {}): FaceMetrics {
     gazeH: 0,
     gazeV: 0,
     interOcularPx: 120,
+    blinkLeft: 0.05,
+    blinkRight: 0.05,
+    blink: 0.05,
     ...overrides,
   };
 }
@@ -256,19 +259,38 @@ describe('yawns', () => {
 });
 
 describe('head nod', () => {
-  it('fires at 1.5 s with a pitch deviation over 20 degrees', () => {
+  const drowsy = (pitch: number) => face({ pitch, blink: 0.5, blinkLeft: 0.5, blinkRight: 0.5 });
+
+  it('fires at 1.5 s with a pitch drop over 20 degrees and the eyes closing', () => {
     const h = harness();
-    h.run(1300, face({ pitch: -25 }));
+    h.run(1300, drowsy(-25));
     expect(count(h.started, 'HEAD_NOD')).toBe(0);
-    h.run(400, face({ pitch: -25 }));
+    h.run(400, drowsy(-25));
     expect(h.started.at(-1)?.type).toBe('HEAD_NOD');
     expect(h.started.at(-1)?.level).toBe(2);
   });
 
-  it('is sign independent', () => {
+  it('does not fire for a sustained head-down with the eyes open', () => {
     const h = harness();
-    h.run(1700, face({ pitch: 25 }));
+    h.run(8000, face({ pitch: -25 }));
+    expect(count(h.started, 'HEAD_NOD')).toBe(0);
+  });
+
+  it('counts only a drop (negative pitch), not a head tilted back', () => {
+    const h = harness();
+    h.run(3000, drowsy(25));
+    expect(count(h.started, 'HEAD_NOD')).toBe(0);
+  });
+
+  it('fires for repeated quick drops and recoveries', () => {
+    const h = harness();
+    h.run(600, face({ pitch: -25 }));
+    h.run(600, face());
+    expect(count(h.started, 'HEAD_NOD')).toBe(0);
+    h.run(600, face({ pitch: -25 }));
+    h.run(300, face());
     expect(count(h.started, 'HEAD_NOD')).toBe(1);
+    expect(count(h.ended, 'HEAD_NOD')).toBe(1);
   });
 
   it('is relative to the calibrated baseline', () => {
@@ -360,10 +382,10 @@ describe('looking at the phone', () => {
   const road = face({ yaw: -25, gazeH: 0.3 });
   const atScreen = face({ yaw: 3, gazeH: 0.03 });
 
-  it('fires LOOKING_AT_PHONE after 1.5 s of looking at the mounted screen, without LOOK_AWAY', () => {
+  it('fires LOOKING_AT_PHONE after 2.5 s of looking at the mounted screen, without LOOK_AWAY', () => {
     const h = harness('medium', OFF_AXIS);
     h.run(2000, road);
-    h.run(1400, atScreen);
+    h.run(2400, atScreen);
     expect(h.started).toHaveLength(0);
     h.run(400, atScreen);
     expect(types(h.started)).toEqual(['LOOKING_AT_PHONE']);
@@ -394,7 +416,7 @@ describe('looking at the phone', () => {
 
   it('fires for a phone in the lap from the downward gaze', () => {
     const h = harness();
-    h.run(1600, face({ gazeV: -0.5, pitch: 10 }));
+    h.run(2600, face({ gazeV: -0.5, pitch: 10 }));
     expect(types(h.started)).toEqual(['LOOKING_AT_PHONE']);
     expect(h.engine.getDebugState().lookPhone).toBe('lap');
     expect(h.engine.getDebugState().gazeDownDelta).toBeLessThan(-0.35);
@@ -415,7 +437,7 @@ describe('looking at the phone', () => {
 
   it('leaves closed eyes to EYES_CLOSED', () => {
     const h = harness();
-    h.run(2000, face({ ear: 0.1, gazeV: -0.6 }));
+    h.run(2000, face({ ear: 0.1, gazeV: -0.6, blink: 0.8, blinkLeft: 0.8, blinkRight: 0.8 }));
     expect(types(h.started)).toEqual(['EYES_CLOSED']);
   });
 
@@ -429,12 +451,12 @@ describe('looking at the phone', () => {
 
   it('keeps quiet for 8 s after an event ends', () => {
     const h = harness();
-    h.run(1800, face({ gazeV: -0.6 }));
+    h.run(2800, face({ gazeV: -0.6 }));
     h.run(500, face());
-    h.run(2500, face({ gazeV: -0.6 }));
+    h.run(3000, face({ gazeV: -0.6 }));
     expect(count(h.started, 'LOOKING_AT_PHONE')).toBe(1);
     h.run(8000, face());
-    h.run(2000, face({ gazeV: -0.6 }));
+    h.run(3000, face({ gazeV: -0.6 }));
     expect(count(h.started, 'LOOKING_AT_PHONE')).toBe(2);
   });
 });

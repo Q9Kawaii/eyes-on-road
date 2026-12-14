@@ -70,6 +70,10 @@ function eyesCard(): CardView {
   const markA = barA.element.querySelector<HTMLElement>('.mon-bar-mark');
   const markB = barB.element.querySelector<HTMLElement>('.mon-bar-mark');
   const state = big('--');
+  const blinkText = small();
+  const blinkBar = new Bar([{ at: 0.5 }]);
+  const blinkMark = blinkBar.element.querySelector<HTMLElement>('.mon-bar-mark');
+  const decision = small('--');
   const closedFor = small('0 ms');
   const lastClosure = small('--');
   const hint = el('p', { className: 'mon-hint' });
@@ -77,11 +81,14 @@ function eyesCard(): CardView {
     state.element,
     metricRow('Left eye EAR', earA, barA),
     metricRow('Right eye EAR', earB, barB),
+    metricRow('Blink score', blinkText, blinkBar),
+    metricRow('Closed because', decision),
     metricRow('Closed for', closedFor),
     metricRow('Last closure', lastClosure),
     hint,
   );
   let lastThreshold = -1;
+  let lastBlinkThreshold = -1;
   return {
     card,
     update({ s, frame, mirrored, isActive }) {
@@ -92,8 +99,15 @@ function eyesCard(): CardView {
         lastThreshold = s.earThreshold;
         if (markA) barA.moveMarker(markA, s.earThreshold / EAR_SCALE);
         if (markB) barB.moveMarker(markB, s.earThreshold / EAR_SCALE);
-        hint.textContent = `Closed below ${fixed(s.earThreshold)}`;
+        hint.textContent = `Closed when EAR is below ${fixed(s.earThreshold)}, or below ${fixed(s.earSoftThreshold)} with a blink score of ${fixed(s.blinkThreshold)} or more. Looking down alone does not close the eyes.`;
       }
+      if (s.blinkThreshold !== lastBlinkThreshold) {
+        lastBlinkThreshold = s.blinkThreshold;
+        if (blinkMark) blinkBar.moveMarker(blinkMark, s.blinkThreshold);
+      }
+      blinkText.set(face ? fixed(s.blink) : '--');
+      blinkBar.set(face ? s.blink : 0, s.blink >= s.blinkThreshold ? 'bad' : 'ok');
+      decision.set(!face ? '--' : s.closedBy === 'blink' ? 'Blink score and EAR' : s.closedBy === 'ear' ? 'EAR alone' : 'Open');
       earA.set(face ? fixed(left) : '--');
       earB.set(face ? fixed(right) : '--');
       barA.set(left / EAR_SCALE, left < s.earThreshold ? 'bad' : 'ok');
@@ -265,7 +279,7 @@ function headCard(): CardView {
     ),
     metricRow('Yaw from baseline', yawDelta),
     metricRow('Pitch from baseline', pitchDelta),
-    metricRow(`Nod beyond ${RULES.nodPitchDeg}\u00b0 for`, nodText, nodBar),
+    metricRow(`Head drop beyond ${RULES.nodPitchDeg}\u00b0 for`, nodText, nodBar),
   );
   return {
     card,
@@ -391,7 +405,7 @@ function lookPhoneCard(): CardView {
       if (!s.lookPhoneScreenAvailable) {
         parts.push('Screen check off: the phone is almost straight ahead of the road view, so looking at it cannot be told from looking at the road.');
       }
-      parts.push(s.phoneGazeDown ? 'A phone is in view and the eyes point down.' : `Lap: eyes ${LOOK_PHONE.gazeDown} below the road view, or head pitch beyond ${LOOK_PHONE.pitchDeg}\u00b0 with a smaller drop.`);
+      parts.push(s.phoneGazeDown ? 'A phone is in view and the eyes point down.' : `Lap: eyes ${LOOK_PHONE.gazeDown} below the road view, or head tipped down beyond ${LOOK_PHONE.pitchDeg}\u00b0 with a smaller drop. Staring at the phone with lowered lids is not an eye closure.`);
       note.set(parts.join(' '));
       card.light(s.t, triggered ? 'triggered' : s.lookPhone !== 'no' ? 'building' : s.faceVisible ? 'ok' : 'idle');
     },

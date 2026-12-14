@@ -16,6 +16,9 @@ function face(overrides: Partial<FaceMetrics> = {}): FaceMetrics {
     gazeH: 0,
     gazeV: 0,
     interOcularPx: 120,
+    blinkLeft: 0.05,
+    blinkRight: 0.05,
+    blink: 0.05,
     ...overrides,
   };
 }
@@ -32,16 +35,17 @@ describe('computeBaseline', () => {
   it('returns medians of each metric', () => {
     const faces = Array.from({ length: 100 }, () => face());
     const result = computeBaseline(faces, 100);
-    expect(result).toEqual({ ok: true, baseline: { earOpen: 0.3, marRest: 0.05, pitch: -3, yaw: 2, gazeH: 0, gazeV: 0 } });
+    expect(result).toEqual({ ok: true, baseline: { earOpen: 0.3, blinkOpen: 0.05, marRest: 0.05, pitch: -3, yaw: 2, gazeH: 0, gazeV: 0 } });
   });
 
   it('ignores blink and outlier frames', () => {
     const faces = [
       ...Array.from({ length: 90 }, () => face()),
-      ...Array.from({ length: 10 }, () => face({ ear: 0.05, pitch: 40 })),
+      ...Array.from({ length: 10 }, () => face({ ear: 0.05, pitch: 40, blink: 0.9 })),
     ];
     const result = computeBaseline(faces, 100);
     expect(result.ok && result.baseline.earOpen).toBeCloseTo(0.3, 5);
+    expect(result.ok && result.baseline.blinkOpen).toBeCloseTo(0.05, 5);
     expect(result.ok && result.baseline.pitch).toBeCloseTo(-3, 5);
   });
 

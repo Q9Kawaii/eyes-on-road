@@ -6,7 +6,7 @@ import { buildLiveSnapshot, readingsSize, withinLimit, type SnapshotInput } from
 
 function input(overrides: Partial<SnapshotInput> = {}): SnapshotInput {
   return {
-    s: { ...createEngineDebugState(), faceVisible: true, fatigueScore: 41.6, earThreshold: 0.2251, perclos: 0.12345, blinkRate: 17.4, yawDelta: -3.6, pitchDelta: 5.2, gazeDelta: 0.2345 },
+    s: { ...createEngineDebugState(), faceVisible: true, fatigueScore: 41.6, earThreshold: 0.2251, blink: 0.4567, blinkThreshold: 0.5, closedBy: null, perclos: 0.12345, blinkRate: 17.4, yawDelta: -3.6, pitchDelta: 5.2, gazeDelta: 0.2345 },
     ear: 0.28123,
     fps: 14.6,
     phoneSeen: false,
@@ -28,6 +28,9 @@ describe('buildLiveSnapshot', () => {
       face: true,
       ear: 0.281,
       earLimit: 0.225,
+      blink: 0.46,
+      blinkLimit: 0.5,
+      closedBy: null,
       blinkRate: 17,
       perclos: 0.123,
       yaw: -4,

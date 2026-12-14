@@ -16,6 +16,9 @@ function face(overrides: Partial<FaceMetrics> = {}): FaceMetrics {
     gazeH: 0,
     gazeV: 0,
     interOcularPx: 100,
+    blinkLeft: 0.05,
+    blinkRight: 0.05,
+    blink: 0.05,
     ...overrides,
   };
 }

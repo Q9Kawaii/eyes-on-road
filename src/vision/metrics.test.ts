@@ -165,6 +165,20 @@ describe('gazeDirection', () => {
   });
 });
 
+describe('gaze and head pitch conventions', () => {
+  const shape = (categoryName: string, score: number) => ({ categoryName, score });
+
+  it('gives a negative vertical gaze when eyeLookDown is high and a positive one for eyeLookUp', () => {
+    expect(gazeDirection([shape('eyeLookDownLeft', 0.8), shape('eyeLookDownRight', 0.8)]).v).toBeCloseTo(-0.8, 5);
+    expect(gazeDirection([shape('eyeLookUpLeft', 0.5), shape('eyeLookUpRight', 0.5)]).v).toBeCloseTo(0.5, 5);
+  });
+
+  it('gives a negative pitch for the head tipped down', () => {
+    expect(headPoseFromMatrix(rotationMatrix('x', 30)).pitch).toBeLessThan(0);
+    expect(headPoseFromMatrix(rotationMatrix('x', -30)).pitch).toBeGreaterThan(0);
+  });
+});
+
 describe('gazeOffScore', () => {
   const shape = (categoryName: string, score: number) => ({ categoryName, score });
 
@@ -203,7 +217,13 @@ describe('computeFaceMetrics', () => {
     const metrics = computeFaceMetrics({
       landmarks: lm,
       matrix: rotationMatrix('y', 10),
-      blendshapes: [{ categoryName: 'jawOpen', score: 0.25 }],
+      blendshapes: [
+        { categoryName: 'jawOpen', score: 0.25 },
+        { categoryName: 'eyeBlinkLeft', score: 0.2 },
+        { categoryName: 'eyeBlinkRight', score: 0.4 },
+        { categoryName: 'eyeLookDownLeft', score: 0.6 },
+        { categoryName: 'eyeLookDownRight', score: 0.6 },
+      ],
       dims: DIMS,
     });
     expect(metrics.earLeft).toBeCloseTo(0.3, 5);
@@ -211,5 +231,15 @@ describe('computeFaceMetrics', () => {
     expect(metrics.ear).toBeCloseTo(0.25, 5);
     expect(metrics.yaw).toBeCloseTo(10, 4);
     expect(metrics.jawOpen).toBe(0.25);
+    expect(metrics.blinkLeft).toBe(0.2);
+    expect(metrics.blinkRight).toBe(0.4);
+    expect(metrics.blink).toBeCloseTo(0.3, 5);
+    expect(metrics.gazeV).toBeCloseTo(-0.6, 5);
+  });
+
+  it('reports zero blink without blendshapes', () => {
+    const lm = blankLandmarks();
+    const metrics = computeFaceMetrics({ landmarks: lm, matrix: rotationMatrix('x', 0), blendshapes: [], dims: DIMS });
+    expect(metrics.blink).toBe(0);
   });
 });

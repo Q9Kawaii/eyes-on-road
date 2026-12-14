@@ -8,10 +8,21 @@ export const SENSITIVITY_FACTOR: Record<Sensitivity, number> = {
 };
 
 export const RULES = {
-  /** Eyes count as closed below baseline EAR times this ratio. */
-  earCloseRatio: 0.75,
-  /** The closed-eye threshold never drops below this absolute EAR. */
-  earFloor: 0.12,
+  /**
+   * Eyes are closed when the blink blendshape agrees with a lowered EAR, or when EAR alone is very low:
+   *   (blink >= max(eyeBlinkMin, blinkOpen + eyeBlinkAboveOpen) AND ear < earOpen * earSoftRatio)
+   *   OR ear < earOpen * earHardRatio.
+   * Lowered lids from looking down at a phone reduce EAR without raising the blink score, which is why EAR
+   * alone is held to the hard ratio.
+   */
+  earSoftRatio: 0.85,
+  earHardRatio: 0.55,
+  eyeBlinkMin: 0.5,
+  eyeBlinkAboveOpen: 0.3,
+  /** While the eyes point at least this far below the road baseline the EAR-only branch is ignored unless blink agrees. */
+  eyeGazeDownGuard: 0.25,
+  /** Below this frame rate a single open frame ends a closure; above it the release hold bridges noise. */
+  lowFps: 10,
   /** Closures shorter than this are blinks. */
   blinkMaxMs: 400,
   /** Closures shorter than this are noise, not blinks. */
@@ -36,8 +47,19 @@ export const RULES = {
   yawnsForFatigue: 3,
   yawnWindowMs: 10 * 60_000,
 
+  /** A nod is the head dropping this far below the baseline pitch (negative pitch is head down). */
   nodPitchDeg: 20,
   nodMs: 1500,
+  /** A drowsy nod needs eyes closing, or a blink score at least this high, for part of the episode... */
+  nodBlink: 0.4,
+  nodEyesMinMs: 400,
+  /** ...or a quick drop and recovery: this many drops of this duration inside the window. */
+  nodBobMinMs: 200,
+  nodBobMaxMs: 1200,
+  nodBobs: 2,
+  nodBobWindowMs: 8000,
+  /** A drop counts as recovered once the pitch is back within this many degrees of the baseline. */
+  nodRecoverDeg: 8,
 
   lookAwayYawDeg: 35,
   lookAwayGaze: 0.5,
@@ -67,8 +89,8 @@ export const RULES = {
  * usually off to one side. Angles are in degrees. Head angles for the screen case are in camera terms (absolute).
  */
 export const LOOK_PHONE = {
-  /** Must be held this long (scaled by sensitivity) before the event starts. */
-  ms: 1500,
+  /** Must be held this long (scaled by sensitivity) before the event starts. Brief glances do not count. */
+  ms: 2500,
   /** Screen case: the face points almost straight into the camera... */
   frontalYawDeg: 12,
   frontalPitchDeg: 15,
@@ -79,7 +101,7 @@ export const LOOK_PHONE = {
   baselineGaze: 0.25,
   /** Lap case: gaze below the road baseline by this much, or ... */
   gazeDown: 0.35,
-  /** ... head pitched beyond baseline by this much together with a smaller gaze drop. */
+  /** ... head pitched DOWN (negative pitch) beyond baseline by this much together with a smaller gaze drop. */
   pitchDeg: 20,
   supportGazeDown: 0.15,
 } as const;

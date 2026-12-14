@@ -49,6 +49,11 @@ export interface FaceMetrics {
   /** Signed vertical eye direction from the blendshapes, -1 to 1. */
   gazeV: number;
   interOcularPx: number;
+  /** eyeBlinkLeft and eyeBlinkRight blendshapes, 0 (open) to 1 (closed). Zero when the model gives no blendshapes. */
+  blinkLeft: number;
+  blinkRight: number;
+  /** Mean of blinkLeft and blinkRight. Lowered lids from looking down raise EAR-based closure far more than this. */
+  blink: number;
 }
 
 /** Frame luminance summary used for low-light and blocked-camera checks. */
@@ -86,6 +91,8 @@ export interface EngineStatus {
 /** Driver-specific neutral values captured during calibration. */
 export interface Baseline {
   earOpen: number;
+  /** Median blink blendshape score with the eyes open. */
+  blinkOpen: number;
   marRest: number;
   pitch: number;
   yaw: number;

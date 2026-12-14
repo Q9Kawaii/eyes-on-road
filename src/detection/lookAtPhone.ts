@@ -33,8 +33,10 @@ export function screenCaseAvailable(baseline: Baseline): boolean {
 }
 
 /**
- * Classifies one frame. The sign of pitch from the transformation matrix is not verified on a device, so
- * "down" comes from the eyeLookDown blendshapes (gazeV is positive upwards) and the head pitch only supports it.
+ * Classifies one frame. "Down" comes from the eyeLookDown blendshapes (gazeV is positive upwards, so looking
+ * down is negative), and the head pitch only supports it: a head tipped down has a negative pitch from the
+ * baseline. Staring at a phone with lowered lids is "eyes open" here; the caller passes the shared
+ * eyes-closed decision, which does not fire on lowered lids alone.
  */
 export function readLookAtPhone({ face, baseline, eyesClosed, phoneActive }: LookAtPhoneInput): LookAtPhoneReading {
   const screenAvailable = screenCaseAvailable(baseline);
@@ -44,10 +46,10 @@ export function readLookAtPhone({ face, baseline, eyesClosed, phoneActive }: Loo
   const phoneGazeDown = phoneActive && gazeDownDelta <= -LOOK_PHONE.supportGazeDown;
   if (eyesClosed) return { state: 'no', screenAvailable, gazeDownDelta, phoneGazeDown };
 
-  const pitchDelta = Math.abs(face.pitch - baseline.pitch);
+  const headDown = face.pitch - baseline.pitch < -LOOK_PHONE.pitchDeg;
   const lap =
     gazeDownDelta <= -LOOK_PHONE.gazeDown ||
-    (pitchDelta > LOOK_PHONE.pitchDeg && gazeDownDelta <= -LOOK_PHONE.supportGazeDown) ||
+    (headDown && gazeDownDelta <= -LOOK_PHONE.supportGazeDown) ||
     phoneGazeDown;
   if (lap) return { state: 'lap', screenAvailable, gazeDownDelta, phoneGazeDown };
 

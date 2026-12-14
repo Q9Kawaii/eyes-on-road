@@ -29,15 +29,19 @@ export interface BarChartOptions {
 
 let chartCounter = 0;
 
-/** Table with the same data as a chart, hidden visually but available to assistive technology. */
+/**
+ * Table with the same data as a chart, hidden visually but available to assistive technology.
+ * A table ignores a fixed height, so the hiding is done on a wrapper: otherwise the hidden rows
+ * stretch the page below the content.
+ */
 function dataTable(caption: string, headers: readonly string[], rows: readonly (readonly string[])[]): HTMLElement {
-  return el(
+  return el('div', { className: 'visually-hidden' }, el(
     'table',
-    { className: 'visually-hidden' },
+    {},
     el('caption', { text: caption }),
     el('thead', {}, el('tr', {}, ...headers.map((h) => el('th', { text: h, attrs: { scope: 'col' } })))),
     el('tbody', {}, ...rows.map((row) => el('tr', {}, ...row.map((cell) => el('td', { text: cell }))))),
-  );
+  ));
 }
 
 function figure(title: string, chart: SVGSVGElement, table: HTMLElement): HTMLElement {

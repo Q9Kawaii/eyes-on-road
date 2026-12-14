@@ -3,7 +3,7 @@ import { RULES } from './config';
 import { DetectionEngine } from './engine';
 import type { Baseline, FaceMetrics, FrameLight } from './types';
 
-const BASELINE: Baseline = { earOpen: 0.3, marRest: 0.1, pitch: 0, yaw: 0, gazeH: 0, gazeV: 0 };
+const BASELINE: Baseline = { earOpen: 0.3, blinkOpen: 0.05, marRest: 0.1, pitch: 0, yaw: 0, gazeH: 0, gazeV: 0 };
 const STEP = 33;
 const BRIGHT: FrameLight = { mean: 120, stdDev: 40 };
 
@@ -21,6 +21,9 @@ function face(overrides: Partial<FaceMetrics> = {}): FaceMetrics {
     gazeH: 0,
     gazeV: 0,
     interOcularPx: 120,
+    blinkLeft: 0.05,
+    blinkRight: 0.05,
+    blink: 0.05,
     ...overrides,
   };
 }

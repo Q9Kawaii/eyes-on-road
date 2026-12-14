@@ -34,8 +34,14 @@ export interface LiveReadings {
   eyesClosed: boolean;
   /** Eye aspect ratio, or null without a face. */
   ear: number | null;
-  /** Ratio below which the eyes count as closed. */
+  /** EAR below which the eyes count as closed on their own. */
   earLimit: number;
+  /** Mean eye-blink blendshape score, 0 to 1, or null without a face. */
+  blink: number | null;
+  /** Blink score at or above which the eyes count as closed (together with a lowered EAR). */
+  blinkLimit: number;
+  /** What closed the eyes: the blink score with a lowered EAR, or a very low EAR alone. Null when open. */
+  closedBy: 'blink' | 'ear' | null;
   /** Blinks per minute, or null while there is too little data. */
   blinkRate: number | null;
   perclos: number;

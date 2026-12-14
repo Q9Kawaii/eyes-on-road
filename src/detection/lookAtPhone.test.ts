@@ -3,7 +3,7 @@ import { LOOK_PHONE } from './config';
 import { readLookAtPhone, screenCaseAvailable } from './lookAtPhone';
 import type { Baseline, FaceMetrics } from './types';
 
-const FRONTAL: Baseline = { earOpen: 0.3, marRest: 0.1, pitch: 0, yaw: 2, gazeH: 0.02, gazeV: 0 };
+const FRONTAL: Baseline = { earOpen: 0.3, blinkOpen: 0.05, marRest: 0.1, pitch: 0, yaw: 2, gazeH: 0.02, gazeV: 0 };
 const OFF_AXIS: Baseline = { ...FRONTAL, yaw: -25, pitch: 3, gazeH: 0.3 };
 
 function face(overrides: Partial<FaceMetrics> = {}): FaceMetrics {
@@ -20,6 +20,9 @@ function face(overrides: Partial<FaceMetrics> = {}): FaceMetrics {
     gazeH: 0,
     gazeV: 0,
     interOcularPx: 120,
+    blinkLeft: 0.05,
+    blinkRight: 0.05,
+    blink: 0.05,
     ...overrides,
   };
 }
@@ -81,12 +84,12 @@ describe('looking down at a phone in the lap', () => {
     expect(read(face({ gazeV: -0.26 }), base).state).toBe('lap');
   });
 
-  it('accepts a head pitch beyond the baseline together with a smaller gaze drop, whatever the pitch sign', () => {
-    expect(read(face({ pitch: 24, gazeV: -0.2 }), FRONTAL).state).toBe('lap');
+  it('accepts a head tipped down (negative pitch) together with a smaller gaze drop', () => {
     expect(read(face({ pitch: -24, gazeV: -0.2 }), FRONTAL).state).toBe('lap');
+    expect(read(face({ pitch: 24, gazeV: -0.2 }), FRONTAL).state).toBe('no');
   });
 
-  it('does not take a head pitch alone, since its sign is unverified', () => {
+  it('does not take a head pitch alone', () => {
     expect(read(face({ pitch: 30 }), FRONTAL).state).toBe('no');
     expect(read(face({ pitch: -30, gazeV: 0.1 }), FRONTAL).state).toBe('no');
   });

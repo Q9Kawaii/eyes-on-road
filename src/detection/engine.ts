@@ -1,5 +1,6 @@
 import { isBlocked, isLowLight } from '../vision/frameQuality';
 import { COOLDOWN_MS, LOOK_PHONE, RULES, SENSITIVITY_FACTOR } from './config';
+import { blinkLimit, earHardLimit, earSoftLimit, readEyes, type ClosedBy } from './eyes';
 import { createEngineDebugState, type EngineDebugState } from './debug';
 import { fatigueTarget } from './fatigueScore';
 import { readLookAtPhone, type LookAtPhoneReading } from './lookAtPhone';
@@ -61,6 +62,7 @@ const SCORE_TIME_CONSTANT_MS = 4000;
 interface DebugInputs {
   face: FrameSample['face'];
   eyesClosed: boolean;
+  closedBy: ClosedBy;
   closedMs: number;
   earThreshold: number;
   marThreshold: number;
@@ -119,6 +121,14 @@ export class DetectionEngine {
   private alerts = 0;
   private latest: DetectionEvent | null = null;
 
+  /** Smoothed time between frames, 0 before the second frame. */
+  private frameMs = 0;
+  /** Time in the current head drop with the eyes closing or blinking, for the nod rule. */
+  private nodEyesMs = 0;
+  private bobState: 'up' | 'down' | 'long' = 'up';
+  private bobSince = 0;
+  private readonly bobs: number[] = [];
+
   private blinkTotal = 0;
   private lastBlinkMs = 0;
   private lastClosureMs = 0;
@@ -165,9 +175,23 @@ export class DetectionEngine {
     const face = sample.face;
     const f = this.factor;
 
-    // Eyes closed, blinks, microsleep.
-    const earThreshold = Math.max(this.baseline.earOpen * RULES.earCloseRatio, RULES.earFloor);
-    const eyesClosed = face !== null && face.ear < earThreshold;
+    if (dt > 0) this.frameMs = this.frameMs === 0 ? dt : this.frameMs + (dt - this.frameMs) * 0.1;
+
+    // Looking at the phone: its screen on the windscreen, or a phone in the lap or hand. A glance
+    // at the phone is not also reported as looking away. While the driver looks at the phone, lowered
+    // lids and a dropped head are not drowsiness, so those events are held off for that stretch.
+    const eyes = readEyes(face, this.baseline);
+    const phoneActive = this.phone.update(t, sample.phoneDetected);
+    const look = readLookAtPhone({ face, baseline: this.baseline, eyesClosed: eyes.closed, phoneActive });
+    const lookMs = this.lookPhone.update(t, look.state !== 'no');
+    const lookStretch = this.active.has('LOOKING_AT_PHONE') && lookMs > 0;
+    this.drive('LOOKING_AT_PHONE', t, lookMs >= LOOK_PHONE.ms * f ? 2 : null, this.lookPhone, sample);
+
+    // Eyes closed, blinks, microsleep. At low frame rates one open frame ends a closure.
+    const eyesClosed = eyes.closed && !lookStretch;
+    const closedBy = eyesClosed ? eyes.by : null;
+    this.closed.setReleaseHold(this.frameMs > 1000 / RULES.lowFps ? 0 : RULES.releaseHoldMs);
+    const earThreshold = earHardLimit(this.baseline);
     const wasClosed = this.closed.onset !== null;
     const closedMs = this.closed.update(t, eyesClosed);
     const episode = this.closed.endedDurationMs;
@@ -201,25 +225,25 @@ export class DetectionEngine {
       this.yawnLog.push(t);
     }
 
-    // Head nod. The sign of pitch from the transformation matrix is not verified
-    // on a device (the matrix is column-major, so the extracted angle may be the
-    // negated pitch). The absolute deviation from the calibrated baseline is used
-    // so detection does not depend on that sign.
-    const nodding = face !== null && Math.abs(face.pitch - this.baseline.pitch) > RULES.nodPitchDeg;
+    // Head nod: a drowsy nod, not looking down. Pitch is negative when the head tips down. The drop must
+    // come with eyes closing or a raised blink score for part of the time, or be a quick drop and recovery
+    // repeated. A sustained head-down with open eyes is looking at something, not a nod.
+    const pitchDelta = face ? face.pitch - this.baseline.pitch : 0;
+    const nodding = face !== null && pitchDelta <= -RULES.nodPitchDeg && !lookStretch;
     const nodMs = this.nod.update(t, nodding);
-    this.drive('HEAD_NOD', t, nodMs >= RULES.nodMs * f ? 2 : null, this.nod, sample);
-
-    // Looking at the phone: its screen on the windscreen, or a phone in the lap or hand. A glance
-    // at the phone is not also reported as looking away.
-    const phoneActive = this.phone.update(t, sample.phoneDetected);
-    const look = readLookAtPhone({ face, baseline: this.baseline, eyesClosed, phoneActive });
-    const lookMs = this.lookPhone.update(t, look.state !== 'no');
-    this.drive('LOOKING_AT_PHONE', t, lookMs >= LOOK_PHONE.ms * f ? 2 : null, this.lookPhone, sample);
+    if (nodMs === 0) this.nodEyesMs = 0;
+    else if (nodding && face && (eyesClosed || face.blink >= RULES.nodBlink)) this.nodEyesMs += dt;
+    const nodLevel: AlertLevel | null = nodMs >= RULES.nodMs * f && this.nodEyesMs >= RULES.nodEyesMinMs ? 2 : null;
+    this.drive('HEAD_NOD', t, nodLevel, this.nod, sample);
+    if (this.trackBobs(t, face ? pitchDelta : null, lookStretch)) {
+      this.instant('HEAD_NOD', 2, t, { pitchDelta: round(pitchDelta) });
+    }
 
     // Looking away from the road.
     const away =
       face !== null &&
       look.state === 'no' &&
+      !lookStretch &&
       (Math.abs(face.yaw - this.baseline.yaw) > RULES.lookAwayYawDeg || this.gazeDeviation(face) >= RULES.lookAwayGaze);
     const awayMs = this.lookAway.update(t, away);
     let awayLevel: AlertLevel | null = null;
@@ -249,6 +273,7 @@ export class DetectionEngine {
     this.captureDebug(t, {
       face,
       eyesClosed,
+      closedBy,
       closedMs,
       earThreshold,
       marThreshold,
@@ -348,6 +373,10 @@ export class DetectionEngine {
     d.t = t;
     d.faceVisible = face !== null;
     d.earThreshold = v.earThreshold;
+    d.earSoftThreshold = earSoftLimit(this.baseline);
+    d.blink = face ? face.blink : 0;
+    d.blinkThreshold = blinkLimit(this.baseline);
+    d.closedBy = v.closedBy;
     d.eyesClosed = v.eyesClosed;
     d.eyesClosedLatched = t < this.closedLatchUntil;
     d.closedMs = v.closedMs;
@@ -523,7 +552,7 @@ export class DetectionEngine {
     switch (type) {
       case 'EYES_CLOSED':
       case 'MICROSLEEP':
-        return { ear: round(face?.ear ?? 0), baselineEar: round(this.baseline.earOpen) };
+        return { ear: round(face?.ear ?? 0), baselineEar: round(this.baseline.earOpen), blink: round(face?.blink ?? 0) };
       case 'YAWN':
         return { mar: round(face?.mar ?? 0), jawOpen: round(face?.jawOpen ?? 0) };
       case 'HEAD_NOD':
@@ -554,6 +583,52 @@ export class DetectionEngine {
     return Math.max(Math.abs(face.gazeH - this.baseline.gazeH), Math.abs(face.gazeV - this.baseline.gazeV));
   }
 
+  /**
+   * Follows quick head drops: down past the nod angle, then back near the baseline within a short time.
+   * Returns true when enough of them happened close together. Drops while looking at the phone, and long
+   * drops, do not count.
+   */
+  private trackBobs(t: number, pitchDelta: number | null, lookStretch: boolean): boolean {
+    if (pitchDelta === null || lookStretch) {
+      this.bobState = pitchDelta === null ? 'up' : this.bobState === 'down' ? 'long' : this.bobState;
+      return false;
+    }
+    const recovered = pitchDelta >= -RULES.nodRecoverDeg;
+    if (this.bobState === 'up') {
+      if (pitchDelta <= -RULES.nodPitchDeg) {
+        this.bobState = 'down';
+        this.bobSince = t;
+      }
+      return false;
+    }
+    if (this.bobState === 'long') {
+      if (recovered) this.bobState = 'up';
+      return false;
+    }
+    if (t - this.bobSince > RULES.nodBobMaxMs) {
+      this.bobState = 'long';
+      return false;
+    }
+    if (!recovered) return false;
+    this.bobState = 'up';
+    if (t - this.bobSince < RULES.nodBobMinMs) return false;
+    this.bobs.push(t);
+    while (this.bobs.length > 0 && t - (this.bobs[0] ?? t) > RULES.nodBobWindowMs) this.bobs.shift();
+    if (this.bobs.length < RULES.nodBobs) return false;
+    this.bobs.length = 0;
+    return true;
+  }
+
+  /** Starts and ends an event in one step, honouring the cooldown. */
+  private instant(type: DetectionEventType, level: AlertLevel, t: number, metrics: Record<string, number>): void {
+    if (this.active.has(type) || !this.cooledDown(type, t)) return;
+    const event = this.createEvent(type, level, t, metrics);
+    this.register(event);
+    this.lastEndedAt.set(type, t);
+    this.started = [...(this.started ?? []), event];
+    this.ended = [...(this.ended ?? []), event];
+  }
+
   /** Closes open events and clears timers after a long gap (for example the app was suspended). */
   private restart(lastT: number): void {
     for (const [type, entry] of [...this.active]) this.end(type, entry, lastT);
@@ -562,6 +637,9 @@ export class DetectionEngine {
     }
     this.perclos.reset();
     this.phone.reset();
+    this.nodEyesMs = 0;
+    this.bobState = 'up';
+    this.bobs.length = 0;
   }
 }
 

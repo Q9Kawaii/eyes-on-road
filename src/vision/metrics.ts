@@ -71,8 +71,10 @@ export interface HeadPose {
 
 /**
  * Head pose in degrees from a column-major 4x4 transformation matrix.
- * A downward nod produces a negative pitch. Yaw and roll signs depend on the
- * camera mirroring, so consumers use yaw magnitude and baseline-relative pitch.
+ * Pitch convention, fixed by the rotation fixtures in metrics.test.ts and by field data: the head tipping
+ * DOWN (nose toward the chest) gives a NEGATIVE pitch, and tilting back gives a positive one. Consumers use
+ * the signed baseline-relative value (pitch minus baseline pitch; negative means head down). Yaw and roll
+ * signs depend on the camera mirroring, so consumers use yaw magnitude.
  */
 export function headPoseFromMatrix(matrix: ArrayLike<number>): HeadPose {
   if (matrix.length < 16) throw new RangeError('Expected a 4x4 matrix');
@@ -96,7 +98,11 @@ export function gazeOffScore(shapes: readonly BlendshapeScore[]): number {
   return Math.min(1, Math.max(Math.abs(h), Math.abs(v)));
 }
 
-/** Signed eye direction from the blendshapes: h is positive to one side, v is positive upwards. */
+/**
+ * Signed eye direction from the blendshapes. h is positive to one side. v is positive upwards, so a high
+ * eyeLookDown score gives a NEGATIVE v: looking down is negative gazeV, and "gaze below the baseline" is a
+ * negative gazeV minus the baseline gazeV.
+ */
 export function gazeDirection(shapes: readonly BlendshapeScore[]): { h: number; v: number } {
   const s = (name: string): number => blendshapeScore(shapes, name);
   const h = (s('eyeLookOutLeft') + s('eyeLookInRight') - s('eyeLookInLeft') - s('eyeLookOutRight')) / 2;
@@ -117,6 +123,8 @@ export function computeFaceMetrics({ landmarks, matrix, blendshapes, dims }: Fac
   const earRight = eyeAspectRatio(landmarks, RIGHT_EYE, dims);
   const pose = headPoseFromMatrix(matrix);
   const gaze = gazeDirection(blendshapes);
+  const blinkLeft = blendshapeScore(blendshapes, 'eyeBlinkLeft');
+  const blinkRight = blendshapeScore(blendshapes, 'eyeBlinkRight');
   return {
     ear: (earLeft + earRight) / 2,
     earLeft,
@@ -130,5 +138,8 @@ export function computeFaceMetrics({ landmarks, matrix, blendshapes, dims }: Fac
     gazeH: gaze.h,
     gazeV: gaze.v,
     interOcularPx: interOcularDistance(landmarks, dims),
+    blinkLeft,
+    blinkRight,
+    blink: (blinkLeft + blinkRight) / 2,
   };
 }
