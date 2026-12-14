@@ -65,6 +65,8 @@ export const EVENT_TYPES: readonly DetectionEventType[] = [
   'TAMPER_APP_HIDDEN',
   'CAMERA_LOST',
   'DEVICE_REMOVED',
+  'LOOKING_AT_PHONE',
+  'OFFLINE',
 ];
 
 /** Alert settings a company's staff set for one driver. No row means the defaults apply. */

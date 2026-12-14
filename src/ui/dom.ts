@@ -101,6 +101,8 @@ const EVENT_LABELS: Record<string, string> = {
   TAMPER_APP_HIDDEN: 'App in background',
   CAMERA_LOST: 'Camera lost',
   DEVICE_REMOVED: 'Phone removed from stand',
+  LOOKING_AT_PHONE: 'Looking at phone',
+  OFFLINE: 'No connection',
 };
 
 export function eventLabel(type: string): string {

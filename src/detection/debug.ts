@@ -1,4 +1,5 @@
 import { RULES } from './config';
+import type { LookAtPhoneState } from './lookAtPhone';
 import type { FaceMetrics } from './types';
 
 /** A normalised landmark. Coordinates are 0 to 1 across the frame. */
@@ -123,6 +124,18 @@ export interface EngineDebugState {
   phoneLimitMs: number;
   phoneActive: boolean;
 
+  // Looking at the phone (screen on the windscreen, or a phone in the lap).
+  lookPhone: LookAtPhoneState;
+  lookPhoneMs: number;
+  lookPhoneLimitMs: number;
+  lookPhoneActive: boolean;
+  /** False when the road view is near the camera axis, so the screen case is switched off. */
+  lookPhoneScreenAvailable: boolean;
+  /** Eye direction relative to the road baseline; negative is down. */
+  gazeDownDelta: number;
+  /** The phone is detected and the eyes point down. */
+  phoneGazeDown: boolean;
+
   // Face presence and camera quality.
   faceLostMs: number;
   faceLostLimitMs: number;
@@ -177,6 +190,13 @@ export function createEngineDebugState(): EngineDebugState {
     phoneMs: 0,
     phoneLimitMs: 0,
     phoneActive: false,
+    lookPhone: 'no',
+    lookPhoneMs: 0,
+    lookPhoneLimitMs: 0,
+    lookPhoneActive: false,
+    lookPhoneScreenAvailable: false,
+    gazeDownDelta: 0,
+    phoneGazeDown: false,
     faceLostMs: 0,
     faceLostLimitMs: 0,
     luminance: null,

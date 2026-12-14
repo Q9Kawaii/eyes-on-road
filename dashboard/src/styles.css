@@ -19,6 +19,8 @@
 .t-TAMPER_APP_HIDDEN { --type-color: #0f766e; }
 .t-CAMERA_LOST { --type-color: #334155; }
 .t-DEVICE_REMOVED { --type-color: #9333ea; }
+.t-LOOKING_AT_PHONE { --type-color: #0369a1; }
+.t-OFFLINE { --type-color: #6b7280; }
 
 body {
   overscroll-behavior: auto;

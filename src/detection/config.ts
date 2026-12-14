@@ -62,6 +62,28 @@ export const RULES = {
   eventWindowMs: 10 * 60_000,
 } as const;
 
+/**
+ * Looking at the phone. The baseline is the driver looking at the road, and the phone sits on the windscreen,
+ * usually off to one side. Angles are in degrees. Head angles for the screen case are in camera terms (absolute).
+ */
+export const LOOK_PHONE = {
+  /** Must be held this long (scaled by sensitivity) before the event starts. */
+  ms: 1500,
+  /** Screen case: the face points almost straight into the camera... */
+  frontalYawDeg: 12,
+  frontalPitchDeg: 15,
+  /** ...and the eyes are centred on it. */
+  centredGaze: 0.2,
+  /** Screen case works only when the road view is clearly off the camera axis: baseline yaw or baseline gaze offset. */
+  baselineYawDeg: 15,
+  baselineGaze: 0.25,
+  /** Lap case: gaze below the road baseline by this much, or ... */
+  gazeDown: 0.35,
+  /** ... head pitched beyond baseline by this much together with a smaller gaze drop. */
+  pitchDeg: 20,
+  supportGazeDown: 0.15,
+} as const;
+
 /** Detection of the phone being taken out of its windscreen stand, from the motion sensors. Gravity angles are in degrees. */
 export const MOUNT = {
   /** The reference orientation is the median of the samples in this window after calibration. */
@@ -98,6 +120,7 @@ export const COOLDOWN_MS: Partial<Record<string, number>> = {
   HEAD_NOD: 5000,
   LOOK_AWAY: 8000,
   PHONE_USE: 8000,
+  LOOKING_AT_PHONE: 8000,
   NO_FACE: 10_000,
   CAMERA_BLOCKED: 30_000,
   DEVICE_REMOVED: 30_000,

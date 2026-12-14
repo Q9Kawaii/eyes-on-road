@@ -7,6 +7,7 @@ export const VOICE_MESSAGES: Partial<Record<DetectionEventType, string>> = {
   HEAD_NOD: 'Stay alert',
   LOOK_AWAY: 'Eyes on the road',
   PHONE_USE: 'Put the phone down',
+  LOOKING_AT_PHONE: 'Eyes on the road',
   NO_FACE: 'Face not visible. Check the camera position',
   CAMERA_BLOCKED: 'The camera is covered',
   LOW_LIGHT: 'Low light. Detection may be less accurate',

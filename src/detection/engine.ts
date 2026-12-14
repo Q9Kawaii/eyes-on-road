@@ -1,7 +1,8 @@
 import { isBlocked, isLowLight } from '../vision/frameQuality';
-import { COOLDOWN_MS, RULES, SENSITIVITY_FACTOR } from './config';
+import { COOLDOWN_MS, LOOK_PHONE, RULES, SENSITIVITY_FACTOR } from './config';
 import { createEngineDebugState, type EngineDebugState } from './debug';
 import { fatigueTarget } from './fatigueScore';
+import { readLookAtPhone, type LookAtPhoneReading } from './lookAtPhone';
 import { Perclos } from './perclos';
 import { PhoneUseDetector } from './phoneUse';
 import { Sustain } from './sustain';
@@ -68,6 +69,8 @@ interface DebugInputs {
   nodMs: number;
   away: boolean;
   awayMs: number;
+  look: LookAtPhoneReading;
+  lookMs: number;
   noFaceMs: number;
   blockedMs: number;
   blockedNow: boolean;
@@ -92,6 +95,7 @@ export class DetectionEngine {
   private readonly yawn = new Sustain(RULES.releaseHoldMs);
   private readonly nod = new Sustain(RULES.releaseHoldMs);
   private readonly lookAway = new Sustain(RULES.releaseHoldMs);
+  private readonly lookPhone = new Sustain(RULES.releaseHoldMs);
   private readonly noFace = new Sustain(RULES.releaseHoldMs);
   private readonly blocked = new Sustain(RULES.releaseHoldMs);
   private readonly lowLight = new Sustain(RULES.releaseHoldMs);
@@ -205,9 +209,17 @@ export class DetectionEngine {
     const nodMs = this.nod.update(t, nodding);
     this.drive('HEAD_NOD', t, nodMs >= RULES.nodMs * f ? 2 : null, this.nod, sample);
 
+    // Looking at the phone: its screen on the windscreen, or a phone in the lap or hand. A glance
+    // at the phone is not also reported as looking away.
+    const phoneActive = this.phone.update(t, sample.phoneDetected);
+    const look = readLookAtPhone({ face, baseline: this.baseline, eyesClosed, phoneActive });
+    const lookMs = this.lookPhone.update(t, look.state !== 'no');
+    this.drive('LOOKING_AT_PHONE', t, lookMs >= LOOK_PHONE.ms * f ? 2 : null, this.lookPhone, sample);
+
     // Looking away from the road.
     const away =
       face !== null &&
+      look.state === 'no' &&
       (Math.abs(face.yaw - this.baseline.yaw) > RULES.lookAwayYawDeg || this.gazeDeviation(face) >= RULES.lookAwayGaze);
     const awayMs = this.lookAway.update(t, away);
     let awayLevel: AlertLevel | null = null;
@@ -216,7 +228,6 @@ export class DetectionEngine {
     this.drive('LOOK_AWAY', t, awayLevel, this.lookAway, sample);
 
     // Phone use.
-    const phoneActive = this.phone.update(t, sample.phoneDetected);
     this.drive('PHONE_USE', t, phoneActive ? 2 : null, null, sample);
 
     // Missing face versus covered camera.
@@ -246,6 +257,8 @@ export class DetectionEngine {
       nodMs,
       away,
       awayMs,
+      look,
+      lookMs,
       noFaceMs,
       blockedMs,
       blockedNow,
@@ -370,6 +383,14 @@ export class DetectionEngine {
     d.phoneMs = this.phone.detectedMs(t);
     d.phoneLimitMs = RULES.phoneMs * f;
     d.phoneActive = this.active.has('PHONE_USE');
+
+    d.lookPhone = v.look.state;
+    d.lookPhoneMs = v.lookMs;
+    d.lookPhoneLimitMs = LOOK_PHONE.ms * f;
+    d.lookPhoneActive = this.active.has('LOOKING_AT_PHONE');
+    d.lookPhoneScreenAvailable = v.look.screenAvailable;
+    d.gazeDownDelta = v.look.gazeDownDelta;
+    d.phoneGazeDown = v.look.phoneGazeDown;
 
     d.faceLostMs = Math.max(v.noFaceMs, v.blockedMs);
     d.faceLostLimitMs = RULES.noFaceMs * f;
@@ -511,6 +532,12 @@ export class DetectionEngine {
         return { yawDelta: round((face?.yaw ?? 0) - this.baseline.yaw), gazeOff: round(face ? this.gazeDeviation(face) : 0) };
       case 'FATIGUE':
         return { perclos: round(this.perclos.value()), score: Math.round(this.score) };
+      case 'LOOKING_AT_PHONE':
+        return {
+          screen: face && readLookAtPhone({ face, baseline: this.baseline, eyesClosed: false, phoneActive: false }).state === 'screen' ? 1 : 0,
+          gazeDown: round(face ? this.baseline.gazeV - face.gazeV : 0),
+          pitchDelta: round((face?.pitch ?? 0) - this.baseline.pitch),
+        };
       case 'PHONE_USE':
         return { detectedMs: Math.round(this.phone.detectedMs(this.lastT ?? 0)) };
       case 'CAMERA_BLOCKED':
@@ -530,7 +557,7 @@ export class DetectionEngine {
   /** Closes open events and clears timers after a long gap (for example the app was suspended). */
   private restart(lastT: number): void {
     for (const [type, entry] of [...this.active]) this.end(type, entry, lastT);
-    for (const s of [this.closed, this.yawn, this.nod, this.lookAway, this.noFace, this.blocked, this.lowLight]) {
+    for (const s of [this.closed, this.yawn, this.nod, this.lookAway, this.lookPhone, this.noFace, this.blocked, this.lowLight]) {
       s.reset();
     }
     this.perclos.reset();

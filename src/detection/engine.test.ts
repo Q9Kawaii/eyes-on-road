@@ -319,7 +319,7 @@ describe('look away', () => {
 
   it('alerts when the eyes move away from the calibrated gaze', () => {
     const h = harness('medium', { ...BASELINE, gazeH: 0.6, gazeV: 0 });
-    h.run(3800, face({ gazeH: 0, gazeV: 0 }));
+    h.run(3800, face({ gazeH: -0.4, gazeV: 0 }));
     expect(count(h.started, 'LOOK_AWAY')).toBe(1);
   });
 
@@ -352,6 +352,90 @@ describe('phone use', () => {
     const h = harness();
     h.run(5000, face());
     expect(count(h.started, 'PHONE_USE')).toBe(0);
+  });
+});
+
+describe('looking at the phone', () => {
+  const OFF_AXIS: Baseline = { ...BASELINE, yaw: -25, gazeH: 0.3 };
+  const road = face({ yaw: -25, gazeH: 0.3 });
+  const atScreen = face({ yaw: 3, gazeH: 0.03 });
+
+  it('fires LOOKING_AT_PHONE after 1.5 s of looking at the mounted screen, without LOOK_AWAY', () => {
+    const h = harness('medium', OFF_AXIS);
+    h.run(2000, road);
+    h.run(1400, atScreen);
+    expect(h.started).toHaveLength(0);
+    h.run(400, atScreen);
+    expect(types(h.started)).toEqual(['LOOKING_AT_PHONE']);
+    expect(h.started[0]?.level).toBe(2);
+    h.run(6000, atScreen);
+    expect(count(h.started, 'LOOK_AWAY')).toBe(0);
+    h.run(500, road);
+    expect(h.ended.find((e) => e.type === 'LOOKING_AT_PHONE')?.durationMs).toBeGreaterThan(7000);
+    expect(h.engine.getDebugState().lookPhone).toBe('no');
+  });
+
+  it('does nothing for a glance shorter than the limit', () => {
+    const h = harness('medium', OFF_AXIS);
+    h.run(1000, road);
+    h.run(1000, atScreen);
+    h.run(1000, road);
+    expect(h.started).toHaveLength(0);
+  });
+
+  it('cannot tell the screen from the road when the baseline is near frontal, and says so', () => {
+    const h = harness();
+    h.run(5000, face({ yaw: 3, gazeH: 0.03 }));
+    expect(h.started).toHaveLength(0);
+    const d = h.engine.getDebugState();
+    expect(d.lookPhoneScreenAvailable).toBe(false);
+    expect(d.lookPhone).toBe('no');
+  });
+
+  it('fires for a phone in the lap from the downward gaze', () => {
+    const h = harness();
+    h.run(1600, face({ gazeV: -0.5, pitch: 10 }));
+    expect(types(h.started)).toEqual(['LOOKING_AT_PHONE']);
+    expect(h.engine.getDebugState().lookPhone).toBe('lap');
+    expect(h.engine.getDebugState().gazeDownDelta).toBeLessThan(-0.35);
+  });
+
+  it('does not also report LOOK_AWAY for a long glance at the lap', () => {
+    const h = harness();
+    h.run(8000, face({ gazeV: -0.8 }));
+    expect(count(h.started, 'LOOK_AWAY')).toBe(0);
+    expect(count(h.started, 'LOOKING_AT_PHONE')).toBe(1);
+  });
+
+  it('still reports LOOK_AWAY for looking to the side', () => {
+    const h = harness();
+    h.run(4000, face({ yaw: 50 }));
+    expect(types(h.started)).toEqual(['LOOK_AWAY']);
+  });
+
+  it('leaves closed eyes to EYES_CLOSED', () => {
+    const h = harness();
+    h.run(2000, face({ ear: 0.1, gazeV: -0.6 }));
+    expect(types(h.started)).toEqual(['EYES_CLOSED']);
+  });
+
+  it('includes a detected phone with a downward gaze in the indicator', () => {
+    const h = harness();
+    h.run(4000, face({ gazeV: -0.2 }), { phone: true });
+    const d = h.engine.getDebugState();
+    expect(d.phoneGazeDown).toBe(true);
+    expect(d.lookPhone).toBe('lap');
+  });
+
+  it('keeps quiet for 8 s after an event ends', () => {
+    const h = harness();
+    h.run(1800, face({ gazeV: -0.6 }));
+    h.run(500, face());
+    h.run(2500, face({ gazeV: -0.6 }));
+    expect(count(h.started, 'LOOKING_AT_PHONE')).toBe(1);
+    h.run(8000, face());
+    h.run(2000, face({ gazeV: -0.6 }));
+    expect(count(h.started, 'LOOKING_AT_PHONE')).toBe(2);
   });
 });
 

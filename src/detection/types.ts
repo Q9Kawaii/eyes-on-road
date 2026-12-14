@@ -14,7 +14,9 @@ export type DetectionEventType =
   | 'LOW_LIGHT'
   | 'TAMPER_APP_HIDDEN'
   | 'CAMERA_LOST'
-  | 'DEVICE_REMOVED';
+  | 'DEVICE_REMOVED'
+  | 'LOOKING_AT_PHONE'
+  | 'OFFLINE';
 
 export interface DetectionEvent {
   id: string;
