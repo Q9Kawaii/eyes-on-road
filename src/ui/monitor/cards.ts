@@ -1,3 +1,4 @@
+import type { MonitorEnvironment } from '../../app/monitorFeed';
 import { RULES } from '../../detection/config';
 import type { DebugFrame, EngineDebugState } from '../../detection/debug';
 import type { DetectionEventType } from '../../detection/types';
@@ -6,12 +7,6 @@ import { BLOCKED_STD_DEV, LOW_LIGHT_MEAN } from '../../vision/frameQuality';
 import { el } from '../dom';
 import { Sparkline } from './sparkline';
 import { Bar, Card, formatSeconds, metricRow, TextSlot, type Tone } from './widgets';
-
-/** Settings of the running pipeline that the engine does not know about. */
-export interface MonitorEnvironment {
-  profile: string;
-  delegate: string;
-}
 
 /** Values every card reads on each render. The object is reused between renders. */
 export interface CardContext {

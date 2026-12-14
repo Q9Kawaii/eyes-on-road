@@ -1,7 +1,8 @@
 import type { DebugFrame, EngineDebugState } from '../../detection/debug';
 import type { DetectionEvent, DetectionEventType } from '../../detection/types';
 import { el, eventLabel, formatDurationShort } from '../dom';
-import { createCards, type CardContext, type CardView, type MonitorEnvironment } from './cards';
+import type { MonitorEnvironment } from '../../app/monitorFeed';
+import { createCards, type CardContext, type CardView } from './cards';
 import { EventLog, type LogEntry } from './eventLog';
 import { Sparkline } from './sparkline';
 
