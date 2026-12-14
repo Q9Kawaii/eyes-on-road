@@ -409,24 +409,34 @@ function cameraCard(): CardView {
 function performanceCard(): CardView {
   const card = new Card('performance', 'Performance');
   const fps = big('--');
-  const avg = big('--');
+  const worker = big('--');
+  const main = big('--');
+  const backend = small('--');
+  const dropped = small('0');
   const profile = small('--');
   const delegate = small('--');
   card.body.append(
     el(
       'div',
-      { className: 'mon-split' },
+      { className: 'mon-triple' },
       el('div', { className: 'mon-stat' }, el('span', { className: 'mon-label', text: 'Frames / s' }), fps.element),
-      el('div', { className: 'mon-stat' }, el('span', { className: 'mon-label', text: 'Avg ms / frame' }), avg.element),
+      el('div', { className: 'mon-stat' }, el('span', { className: 'mon-label', text: 'Worker ms' }), worker.element),
+      el('div', { className: 'mon-stat' }, el('span', { className: 'mon-label', text: 'Main ms' }), main.element),
     ),
+    metricRow('Models run in', backend),
+    metricRow('Dropped frames', dropped),
     metricRow('Quality profile', profile),
     metricRow('Delegate', delegate),
+    el('p', { className: 'mon-hint', text: `At most ${CADENCE.targetFps} frames a second are analysed. Worker ms is model time off the main thread; Main ms is everything the page itself does per frame.` }),
   );
   return {
     card,
     update({ s, frame, env }) {
       fps.set(frame.fps > 0 ? frame.fps.toFixed(0) : '--');
-      avg.set(frame.processingMs > 0 ? frame.processingMs.toFixed(0) : '--');
+      worker.set(frame.backend === 'worker' && frame.workerMs > 0 ? frame.workerMs.toFixed(0) : frame.backend === 'main' ? 'n/a' : '--');
+      main.set(frame.mainMs > 0 ? frame.mainMs.toFixed(0) : '--');
+      backend.set(frame.backend === 'worker' ? 'worker' : frame.backend === 'main' ? 'main thread' : '--');
+      dropped.set(String(frame.droppedFrames));
       profile.set(env.profile);
       delegate.set(env.delegate);
       const slow = frame.processingMs > 50 || env.profile === 'reduced';
