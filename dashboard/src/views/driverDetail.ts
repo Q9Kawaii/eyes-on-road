@@ -4,6 +4,7 @@ import { offlineStats, oftenOfflineDrivers } from '../analytics/offline';
 import { loadWithOfflineWindow } from '../data/offlineWindow';
 import { canSeeFleet, type ViewFactory } from '../context';
 import { alertSettingsCard } from './alertSettings';
+import { signInDetailsCard } from './signInDetails';
 import { hrefFor } from '../router';
 import { backLink, formatHours, formatPercent, kpi, loadInto, notice, offlineBadge, pageHead, riskBadge } from '../ui/components';
 import { eventsTable } from '../ui/eventsTable';
@@ -74,6 +75,7 @@ export const driverDetailView: ViewFactory = (ctx, route) => {
           ),
           el('p', { className: 'fine-print', text: 'While a phone has no connection the live view is unavailable. Trips are still recorded and sent later. A stretch counts from 10 seconds.' }),
         ),
+        member && member.role === 'driver' ? signInDetailsCard(ctx, driverId, member.driver_code ?? null, name) : null,
         member && member.role === 'driver' ? alertSettingsCard(ctx, driverId, name) : null,
         el('div', { className: 'grid grid-two' }, trendPanel(trips, events, days, 'Alerts per hour by day'), breakdownPanel(events, 'Alerts by type')),
         el('section', { className: 'panel' }, el('h2', { text: 'Trips' }), tripsTable(trips, `Trips of ${name}`)),

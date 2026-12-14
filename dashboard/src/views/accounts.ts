@@ -132,7 +132,7 @@ function addDriverForm(ctx: DashContext, companyId: string, getCode: () => strin
               { label: 'Driver ID', value: issued.id },
               { label: 'PIN', value: issued.pin },
             ],
-            'The PIN is shown only now. Hand it to the driver in person.',
+            'Hand it to the driver in person. You can look it up again on the driver\'s page.',
             () => toast(null),
           ),
         );
@@ -173,7 +173,7 @@ function rowActions(ctx: DashContext, driver: DbProfile, companyCode: string, re
               { label: 'Driver ID', value: driver.driver_code ?? '' },
               { label: 'New PIN', value: pin },
             ],
-            'The PIN is shown only now. Hand it to the driver in person. Other devices are signed out within the hour and must sign in with the new PIN.',
+            'Hand it to the driver in person. You can look it up again on the driver\'s page. Other devices are signed out within the hour.',
             () => toast(null),
           ),
         );
