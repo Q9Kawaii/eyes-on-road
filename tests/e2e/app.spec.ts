@@ -26,6 +26,8 @@ test('consent leads to a camera preview on the setup screen', async ({ page }) =
 });
 
 test('the dashboard sign in page renders', async ({ page }) => {
+  // The Google button appears only when the project reports the provider as enabled.
+  await page.route('**/auth/v1/settings', (route) => route.fulfill({ json: { external: { google: true } } }));
   await page.goto('/dashboard/');
   await expect(page.getByRole('heading', { name: 'EyesOnRoad Fleet Dashboard' })).toBeVisible();
   await expect(page.getByLabel('Email')).toBeVisible();
@@ -38,6 +40,13 @@ test('the dashboard sign in page renders', async ({ page }) => {
   await expect(page.getByRole('button', { name: /create an account/i })).toHaveCount(0);
   await expect(page.getByRole('link', { name: /sign up|create an account/i })).toHaveCount(0);
   await expect(page.getByLabel('Full name')).toHaveCount(0);
+});
+
+test('the Google button stays hidden while the provider is off', async ({ page }) => {
+  await page.route('**/auth/v1/settings', (route) => route.fulfill({ json: { external: { google: false } } }));
+  await page.goto('/dashboard/');
+  await expect(page.getByRole('button', { name: 'Email me a sign-in link' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Continue with Google' })).toHaveCount(0);
 });
 
 test('the driver account screen asks for company code, Driver ID and PIN', async ({ page }) => {
