@@ -58,6 +58,23 @@ const NAV: NavItem[] = [
   { label: 'Companies', icon: 'companies', route: { name: 'companies', param: null }, match: ['companies'], levels: ['superadmin'] },
 ];
 
+const SECURITY_URL = 'https://github.com/Q9Kawaii/eyes-on-road/blob/main/docs/SECURITY.md';
+
+/** Quiet footer at the foot of the content column on every dashboard page. */
+function dashFooter(): HTMLElement {
+  return el('footer', { className: 'dash-footer' },
+    el('div', { className: 'dash-footer-inner' },
+      el('p', { className: 'dash-footer-brand' }, brandMark(), el('span', { text: 'EyesOnRoad Fleet Dashboard' })),
+      el('nav', { className: 'dash-footer-links', attrs: { 'aria-label': 'Footer' } },
+        el('a', { text: 'Driver app', attrs: { href: '/' } }),
+        el('a', { text: 'Security', attrs: { href: SECURITY_URL, target: '_blank', rel: 'noopener noreferrer' } }),
+      ),
+      el('p', { className: 'dash-footer-note', text: "Video is analysed on the driver's phone and never uploaded." }),
+      el('p', { className: 'dash-footer-version', text: APP_VERSION }),
+    ),
+  );
+}
+
 const SCOPE_KEY = 'eyes-on-road.dashboard.company';
 
 /** Identity of the signed-in state. Token refreshes keep it unchanged and do not redraw the page. */
@@ -232,13 +249,15 @@ export function startDashboard(root: HTMLElement): void {
       el('a', { className: 'visually-hidden', text: 'Skip to content', attrs: { href: '#main' } }),
       el('div', { className: 'dash dash-shell' },
         el('aside', { className: 'dash-sidebar' },
-          el('p', { className: 'dash-brand' }, brandMark(), el('span', { text: 'EyesOnRoad' })),
-          el('nav', { className: 'dash-nav', attrs: { 'aria-label': 'Dashboard' } }, ...navLinks.map((n) => n.link)),
-          el('p', { className: 'dash-version', text: APP_VERSION }),
+          el('div', { className: 'dash-sidebar-inner' },
+            el('p', { className: 'dash-brand' }, brandMark(), el('span', { text: 'EyesOnRoad' })),
+            el('nav', { className: 'dash-nav', attrs: { 'aria-label': 'Dashboard' } }, ...navLinks.map((n) => n.link)),
+          ),
         ),
         el('div', { className: 'dash-content' },
           el('header', { className: 'dash-topbar' }, companySwitcher(), userMenu()),
           main,
+          dashFooter(),
         ),
       ),
     );

@@ -93,16 +93,20 @@ body {
 }
 
 .dash-sidebar {
+  min-width: 0;
+  border-right: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.dash-sidebar-inner {
   position: sticky;
   top: 0;
-  align-self: start;
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
   height: 100dvh;
   padding: var(--space-4) var(--space-3);
-  border-right: 1px solid var(--color-border);
-  background: var(--color-surface);
+  overflow-y: auto;
 }
 
 .dash-brand {
@@ -261,7 +265,7 @@ body {
 }
 
 .dash-main {
-  flex: 1;
+  flex: 1 0 auto;
   width: 100%;
   max-width: 78rem;
   margin: 0 auto;
@@ -281,6 +285,15 @@ body {
   justify-content: space-between;
   gap: var(--space-3) var(--space-5);
   margin-bottom: var(--space-5);
+}
+
+.page-head > h2 {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-lg);
+}
+
+.page-head:has(> h2) {
+  margin-bottom: var(--space-3);
 }
 
 .page-title h1 {
@@ -360,6 +373,17 @@ body {
 
 .grid-kpi {
   grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+}
+
+/* Nine tiles read best as three even rows. */
+@media (min-width: 64rem) {
+  .grid-kpi-nine {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.grid-kpi .panel {
+  min-height: 6.5rem;
 }
 
 .grid-two {
@@ -889,6 +913,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
+  max-width: 32rem;
 }
 
 .form .field {
@@ -1006,17 +1031,22 @@ body {
 @media (max-width: 56rem) {
   .dash-shell {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
   }
 
   .dash-sidebar {
+    border-right: 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .dash-sidebar-inner {
     position: static;
     flex-direction: row;
     align-items: center;
     gap: var(--space-3);
     height: auto;
     padding: var(--space-2) var(--space-3);
-    border-right: 0;
-    border-bottom: 1px solid var(--color-border);
+    overflow: visible;
   }
 
   .dash-brand span {
@@ -1045,6 +1075,20 @@ body {
 }
 
 @media (max-width: 640px) {
+  .grid-kpi {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
+  }
+
+  .grid-kpi-nine > :last-child {
+    grid-column: 1 / -1;
+  }
+
+  .grid-kpi .panel {
+    min-height: 0;
+    padding: var(--space-3) var(--space-4);
+  }
+
   .dash-main {
     padding: var(--space-3);
   }
@@ -1162,7 +1206,7 @@ body {
 }
 
 .lv-conn {
-  margin: 0;
+  margin: 0 0 var(--space-3);
   color: var(--color-text-muted);
   font-size: var(--text-sm);
 }
@@ -1201,14 +1245,67 @@ body {
   }
 }
 
-/* Build version at the foot of the sidebar. */
-.dash-version {
-  margin: auto 0 0;
-  padding: 0 var(--space-2);
-  font-size: var(--text-xs, 0.75rem);
+/* Footer: the last item of the content column, pushed to the bottom on short pages. */
+.dash-footer {
+  margin-top: var(--space-6);
+  border-top: 1px solid var(--color-border);
   color: var(--color-text-subtle);
-  font-variant-numeric: tabular-nums;
+  font-size: var(--text-xs);
 }
-@media (max-width: 56rem) {
-  .dash-version { display: none; }
+
+.dash-footer-inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-5);
+  width: 100%;
+  max-width: 78rem;
+  margin: 0 auto;
+  padding: var(--space-5);
+}
+
+.dash-footer p {
+  margin: 0;
+}
+
+.dash-footer-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-text-muted);
+  font-weight: 600;
+}
+
+.dash-footer-brand .brand-mark {
+  width: 18px;
+  height: 18px;
+}
+
+.dash-footer-links {
+  display: flex;
+  gap: var(--space-4);
+}
+
+.dash-footer-links a {
+  color: var(--color-text-muted);
+  text-underline-offset: 2px;
+}
+
+.dash-footer-links a:hover {
+  color: var(--color-accent-strong);
+}
+
+.dash-footer-note {
+  flex: 1 1 16rem;
+}
+
+.dash-footer-version {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .dash-footer-inner {
+    padding: var(--space-4) var(--space-3);
+  }
 }
