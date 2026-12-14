@@ -1,4 +1,5 @@
 @import '../../src/styles/base.css';
+@import '../../src/styles/monitor.css';
 
 /*
  * Fleet dashboard. Tokens and base elements come from the shared light theme.
@@ -1096,4 +1097,106 @@ body {
   padding: 0;
   max-width: 24rem;
   accent-color: var(--color-accent);
+}
+
+/* Live tab */
+
+.lv-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-left: var(--space-2);
+  border-radius: 50%;
+  background: var(--color-ok);
+  box-shadow: 0 0 0 3px var(--color-ok-soft);
+  vertical-align: middle;
+}
+
+.lv-dot[hidden],
+.lv-badge[hidden] {
+  display: none;
+}
+
+.lv-badge {
+  text-decoration: none;
+}
+
+.lv-name {
+  display: inline-flex;
+  align-items: center;
+}
+
+.lv-grid {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lv-row {
+  display: grid;
+  grid-template-columns: minmax(8rem, 1.4fr) auto minmax(5rem, 1fr) minmax(5rem, 1fr) minmax(0, 2fr);
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.lv-row:last-child {
+  border-bottom: 0;
+}
+
+.lv-meta {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.lv-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lv-conn {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.lv-events {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lv-event {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--color-border);
+  font-size: var(--text-sm);
+}
+
+.lv-event:last-child {
+  border-bottom: 0;
+}
+
+.lv-detail .mon-grid {
+  margin-top: var(--space-4);
+}
+
+.mon-grid[data-stale='true'] {
+  opacity: 0.5;
+}
+
+@media (max-width: 720px) {
+  .lv-row {
+    grid-template-columns: 1fr auto;
+  }
 }

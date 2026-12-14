@@ -1,4 +1,4 @@
-export type RouteName = 'overview' | 'drivers' | 'driver' | 'trip' | 'team' | 'accounts' | 'companies';
+export type RouteName = 'overview' | 'drivers' | 'driver' | 'live' | 'liveDriver' | 'trip' | 'team' | 'accounts' | 'companies';
 
 export interface DashRoute {
   name: RouteName;
@@ -10,6 +10,7 @@ export function parseRoute(hash: string): DashRoute {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeSafe);
   const [first, second] = parts;
   if (first === 'drivers') return second ? { name: 'driver', param: second } : { name: 'drivers', param: null };
+  if (first === 'live') return second ? { name: 'liveDriver', param: second } : { name: 'live', param: null };
   if (first === 'trips' && second) return { name: 'trip', param: second };
   if (first === 'team') return { name: 'team', param: null };
   if (first === 'accounts') return { name: 'accounts', param: null };
@@ -23,6 +24,10 @@ export function hrefFor(route: DashRoute): string {
       return '#/drivers';
     case 'driver':
       return `#/drivers/${encodeURIComponent(route.param ?? '')}`;
+    case 'live':
+      return '#/live';
+    case 'liveDriver':
+      return `#/live/${encodeURIComponent(route.param ?? '')}`;
     case 'trip':
       return `#/trips/${encodeURIComponent(route.param ?? '')}`;
     case 'team':

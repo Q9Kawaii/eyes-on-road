@@ -5,6 +5,7 @@ import type { AlertSettingsApi } from '../../src/sync/alertSettings';
 import type { AuthService } from '../../src/sync/auth';
 import type { CompanySummary, FleetApi } from './data/api';
 import type { FleetData, RangeDays } from './data/fleetData';
+import type { LiveSource } from './data/liveFeed';
 import type { DashRoute } from './router';
 
 /** Company the viewer is working in. For the platform owner it is chosen in the header. */
@@ -25,6 +26,8 @@ export interface DashContext {
   admin: AdminApi;
   alertSettings: AlertSettingsApi;
   data: FleetData;
+  /** A source of live status rows for the company in scope. Each call returns a new one. */
+  liveSource(): LiveSource;
   scope: Scope;
   access(): AccessLevel;
   /** Selected reporting range in days. */

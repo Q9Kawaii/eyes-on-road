@@ -7,6 +7,8 @@ describe('parseRoute', () => {
     expect(parseRoute('#/drivers')).toEqual({ name: 'drivers', param: null });
     expect(parseRoute('#/drivers/abc')).toEqual({ name: 'driver', param: 'abc' });
     expect(parseRoute('#/trips/t%201')).toEqual({ name: 'trip', param: 't 1' });
+    expect(parseRoute('#/live')).toEqual({ name: 'live', param: null });
+    expect(parseRoute('#/live/abc')).toEqual({ name: 'liveDriver', param: 'abc' });
     expect(parseRoute('#/team')).toEqual({ name: 'team', param: null });
     expect(parseRoute('#/accounts')).toEqual({ name: 'accounts', param: null });
     expect(parseRoute('#/companies')).toEqual({ name: 'companies', param: null });
@@ -22,6 +24,8 @@ describe('parseRoute', () => {
     for (const route of [
       { name: 'driver', param: 'a b' },
       { name: 'trip', param: 'x/y' },
+      { name: 'live', param: null },
+      { name: 'liveDriver', param: 'a/b' },
       { name: 'team', param: null },
       { name: 'accounts', param: null },
       { name: 'companies', param: null },

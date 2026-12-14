@@ -8,12 +8,14 @@ import { brandMark, icon, type IconName } from '../../src/ui/icons';
 import { canSeeFleet, type DashContext, type Scope, type View, type ViewFactory } from './context';
 import { FleetApi, type CompanySummary } from './data/api';
 import { FleetData, type RangeDays } from './data/fleetData';
+import { createLiveSource } from './data/liveApi';
 import { accessLabel } from './permissions';
 import { hrefFor, parseRoute, type DashRoute, type RouteName } from './router';
 import { notice, splash } from './ui/components';
 import { accountsView } from './views/accounts';
 import { companiesView } from './views/companies';
 import { driverDetailView } from './views/driverDetail';
+import { liveDriverView, liveView } from './views/live';
 import { driversView } from './views/drivers';
 import { noAccessView } from './views/noAccess';
 import { overviewView } from './views/overview';
@@ -26,6 +28,8 @@ const VIEWS: Record<RouteName, ViewFactory> = {
   overview: overviewView,
   drivers: driversView,
   driver: driverDetailView,
+  live: liveView,
+  liveDriver: liveDriverView,
   trip: tripDetailView,
   team: teamView,
   accounts: accountsView,
@@ -47,6 +51,7 @@ const STAFF: AccessLevel[] = ['superadmin', 'admin', 'manager'];
 const NAV: NavItem[] = [
   { label: 'Overview', icon: 'overview', route: { name: 'overview', param: null }, match: ['overview', 'trip'], levels: ALL },
   { label: 'Drivers', icon: 'drivers', route: { name: 'drivers', param: null }, match: ['drivers', 'driver'], levels: STAFF },
+  { label: 'Live', icon: 'live', route: { name: 'live', param: null }, match: ['live', 'liveDriver'], levels: STAFF },
   { label: 'Driver accounts', icon: 'accounts', route: { name: 'accounts', param: null }, match: ['accounts'], levels: STAFF },
   { label: 'Team', icon: 'team', route: { name: 'team', param: null }, match: ['team'], levels: STAFF },
   { label: 'Companies', icon: 'companies', route: { name: 'companies', param: null }, match: ['companies'], levels: ['superadmin'] },
@@ -117,6 +122,10 @@ export function startDashboard(root: HTMLElement): void {
     admin: new AdminApi(client),
     alertSettings: new AlertSettingsApi(client),
     data,
+    liveSource: () =>
+      client
+        ? createLiveSource(client, () => scope.companyId())
+        : { fetch: () => Promise.reject(new Error('The dashboard is not connected to a backend.')), subscribe: () => () => undefined },
     scope,
     access: level,
     range: { get: () => days, set: (next) => { days = next; } },
