@@ -1,6 +1,7 @@
 import type { AppContext } from '../app/context';
 import type { Route } from '../app/router';
 import { append, clear, el } from './dom';
+import { brandMark } from './icons';
 
 export interface Screen {
   element: HTMLElement;
@@ -10,9 +11,14 @@ export interface Screen {
 
 export type ScreenFactory = (ctx: AppContext, route: Route) => Screen;
 
-/** Standard page container with a heading. */
+/** The product mark and name that open every screen but the drive screen. */
+export function appHeader(): HTMLElement {
+  return el('header', { className: 'app-header' }, el('span', { className: 'brand' }, brandMark(), 'EyesOnRoad'));
+}
+
+/** Standard page container with the product header and a heading. */
 export function page(title: string, ...children: (Node | string | null)[]): HTMLElement {
-  return el('main', { className: 'screen' }, el('h1', { text: title, attrs: { tabindex: '-1' } }), ...children);
+  return el('main', { className: 'screen' }, appHeader(), el('h1', { text: title, attrs: { tabindex: '-1' } }), ...children);
 }
 
 /** Connection and offline readiness pills shown on every screen but the drive HUD. */
