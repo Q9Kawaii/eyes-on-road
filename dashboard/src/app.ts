@@ -23,6 +23,7 @@ import { setPasswordView } from './views/setPassword';
 import { signInView } from './views/signIn';
 import { teamView } from './views/team';
 import { tripDetailView } from './views/tripDetail';
+import { APP_VERSION } from '../../src/shared/version';
 
 const VIEWS: Record<RouteName, ViewFactory> = {
   overview: overviewView,
@@ -233,6 +234,7 @@ export function startDashboard(root: HTMLElement): void {
         el('aside', { className: 'dash-sidebar' },
           el('p', { className: 'dash-brand' }, brandMark(), el('span', { text: 'EyesOnRoad' })),
           el('nav', { className: 'dash-nav', attrs: { 'aria-label': 'Dashboard' } }, ...navLinks.map((n) => n.link)),
+          el('p', { className: 'dash-version', text: APP_VERSION }),
         ),
         el('div', { className: 'dash-content' },
           el('header', { className: 'dash-topbar' }, companySwitcher(), userMenu()),
