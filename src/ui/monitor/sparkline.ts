@@ -3,9 +3,9 @@ import { SampleRing } from './sampleRing';
 export const SPARKLINE_SPAN_MS = 10_000;
 const CAPACITY = 900;
 
-const LINE = '#4da3ff';
-const DIP = '#ff4d4f';
-const THRESHOLD = '#ffb020';
+const LINE = '#1d4ed8';
+const DIP = '#dc2626';
+const THRESHOLD = '#d97706';
 
 /**
  * Scrolling plot of the eye aspect ratio over the last ten seconds with the
