@@ -1,7 +1,7 @@
 // Account management for the fleet dashboard. Runs with the service role, so every
 // request is authenticated and authorised here before anything is written.
 import { createClient, type SupabaseClient } from 'jsr:@supabase/supabase-js@2';
-import { canCreateStaff, canManageDrivers, canSetActive, type Caller, type Role } from './policy.ts';
+import { canCreateStaff, canManageDrivers, canRemoveMember, canSetActive, type Caller, type Role } from './policy.ts';
 import { buildDriverEmail, generateTemporaryPassword, parseRequest, type Request } from './validate.ts';
 
 const ALLOWED_ORIGINS = ['https://eyes-on-road.vercel.app', 'http://localhost:5173'];
@@ -90,6 +90,7 @@ async function authenticate(req: Request_, admin: SupabaseClient): Promise<Calle
   const superadmin = Boolean(user.email_confirmed_at) && (owners.data ?? []).some((row: { email: string }) => row.email.toLowerCase() === email);
   return {
     id: user.id,
+    email,
     role: profile.data?.role ?? null,
     companyId: profile.data?.company_id ?? null,
     active: profile.data?.active ?? false,
@@ -126,6 +127,11 @@ async function createStaff(ctx: Context, req: Extract<Request, { action: 'create
   const company = await loadCompany(ctx.admin, req.companyId);
   if (!company.active && !ctx.caller.superadmin) throw new HttpError(403, 'company_inactive', 'This company is deactivated.');
 
+  if (req.email === ctx.caller.email) throw new HttpError(409, 'self', 'You cannot add your own account to a company.');
+  const owner = await ctx.admin.from('platform_admins').select('email').ilike('email', req.email).limit(1);
+  if (owner.error) throw new HttpError(500, 'internal', 'The account could not be checked.');
+  if ((owner.data ?? []).length > 0) throw new HttpError(409, 'platform_owner', 'This email belongs to the platform owner and cannot be added to a company.');
+
   const existing = await ctx.admin.from('profiles').select('id, company_id, role, active, email').eq('email', req.email).maybeSingle<ProfileRow>();
   if (existing.error) throw new HttpError(500, 'internal', 'The account could not be checked.');
 
@@ -134,10 +140,6 @@ async function createStaff(ctx: Context, req: Extract<Request, { action: 'create
   let created = false;
   if (existing.data) {
     if (existing.data.company_id) throw new HttpError(409, 'conflict', 'This email already belongs to a company.');
-    // Platform owner accounts are never attached to a company by anyone else.
-    const owner = await ctx.admin.from('platform_admins').select('email').ilike('email', req.email).limit(1);
-    if (owner.error) throw new HttpError(500, 'internal', 'The account could not be checked.');
-    if ((owner.data ?? []).length > 0 && !ctx.caller.superadmin) throw new HttpError(403, 'forbidden', 'This account cannot be added to a company.');
     userId = existing.data.id;
   } else {
     const password = req.password ?? generateTemporaryPassword(randomInt);
@@ -213,6 +215,26 @@ async function setActive(ctx: Context, req: Extract<Request, { action: 'set_acti
   return { userId: req.userId, active: req.active };
 }
 
+async function removeMember(ctx: Context, req: Extract<Request, { action: 'remove_member' }>) {
+  const target = await loadProfile(ctx.admin, req.userId);
+  if (target.id === ctx.caller.id) throw new HttpError(403, 'forbidden', 'You cannot remove yourself.');
+  if (target.role === 'driver') throw new HttpError(400, 'invalid', 'Drivers keep their trip history and are not removed. Use Deactivate instead.');
+  if (!target.company_id) throw new HttpError(400, 'invalid', 'This account does not belong to a company.');
+  let employers = 0;
+  if (target.role === 'admin') {
+    const count = await ctx.admin.from('profiles').select('id', { count: 'exact', head: true }).eq('company_id', target.company_id).eq('role', 'admin');
+    if (count.error) throw new HttpError(500, 'internal', 'The company could not be checked.');
+    employers = count.count ?? 0;
+  }
+  if (!canRemoveMember(ctx.caller, { id: target.id, role: target.role, companyId: target.company_id }, employers)) {
+    const last = target.role === 'admin' && employers <= 1 && !ctx.caller.superadmin;
+    throw new HttpError(403, 'forbidden', last ? 'The last employer of a company can only be removed by the platform owner.' : 'You may not remove this account.');
+  }
+  const update = await ctx.admin.from('profiles').update({ company_id: null, role: 'driver', active: true }).eq('id', req.userId);
+  if (update.error) throw new HttpError(500, 'internal', 'The account could not be removed.');
+  return { userId: req.userId };
+}
+
 async function handle(req: Request_): Promise<Response> {
   const origin = req.headers.get('Origin');
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders(origin) });
@@ -257,6 +279,9 @@ async function handle(req: Request_): Promise<Response> {
         break;
       case 'set_active':
         result = await setActive(ctx, request);
+        break;
+      case 'remove_member':
+        result = await removeMember(ctx, request);
         break;
     }
     return respond(200, result, origin);
