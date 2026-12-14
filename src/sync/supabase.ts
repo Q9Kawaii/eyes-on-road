@@ -14,11 +14,31 @@ let client: SupabaseClient | null = null;
  */
 const onDashboard = typeof location !== 'undefined' && location.pathname.startsWith('/dashboard');
 
+/**
+ * The driver app and the dashboard share one origin, so each keeps its session under its own
+ * storage key: signing in or out of one never changes the other.
+ */
+export const AUTH_STORAGE_KEY = onDashboard ? 'eyes-on-road-dashboard-auth' : 'eyes-on-road-driver-auth';
+
+/** Sessions used to live under the library's default key, shared by both apps. Each app takes its own copy once. */
+function adoptSharedSession(): void {
+  try {
+    if (!url || localStorage.getItem(AUTH_STORAGE_KEY) !== null) return;
+    const ref = new URL(url).hostname.split('.')[0];
+    const legacy = localStorage.getItem(`sb-${ref}-auth-token`);
+    if (legacy !== null) localStorage.setItem(AUTH_STORAGE_KEY, legacy);
+  } catch {
+    // Storage may be unavailable; the user simply signs in again.
+  }
+}
+
 /** Lazily created client using the public anon key; access control is enforced by row level security. */
 export function getSupabase(): SupabaseClient | null {
   if (!syncConfigured || !url || !anonKey) return null;
+  if (!client) adoptSharedSession();
   client ??= createClient(url, anonKey, {
     auth: {
+      storageKey: AUTH_STORAGE_KEY,
       persistSession: true,
       autoRefreshToken: true,
       detectSessionInUrl: onDashboard,
