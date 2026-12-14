@@ -1,4 +1,5 @@
 import { button, el } from './dom';
+import { inAppBanner } from './inAppBanner';
 import { page, statusPills, type ScreenFactory } from './screen';
 
 export const homeScreen: ScreenFactory = (ctx) => {
@@ -20,6 +21,7 @@ export const homeScreen: ScreenFactory = (ctx) => {
   const element = page(
     'EyesOnRoad',
     pills.element,
+    inAppBanner(),
     summary,
     button('Start trip', () => ctx.navigate({ name: 'setup' }), 'button-primary button-large'),
     el(
