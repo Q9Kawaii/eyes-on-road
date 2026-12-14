@@ -65,3 +65,14 @@ export const EVENT_TYPES: readonly DetectionEventType[] = [
   'TAMPER_APP_HIDDEN',
   'CAMERA_LOST',
 ];
+
+/** Alert settings a company's staff set for one driver. No row means the defaults apply. */
+export interface DbDriverAlertSettings {
+  driver_id: string;
+  sensitivity: 'low' | 'medium' | 'high';
+  voice_enabled: boolean;
+  volume: number;
+  vibration_enabled: boolean;
+  updated_at: string;
+  updated_by: string | null;
+}
