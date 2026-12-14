@@ -1,4 +1,6 @@
+import { flagFalseAlarm } from '../app/feedback';
 import { getTrip, listEventsForTrip, listTrips } from '../storage/trips';
+import type { DetectionEvent } from '../detection/types';
 import { button, el, formatDateTime, formatDuration, replace } from './dom';
 import { page, type ScreenFactory } from './screen';
 import { eventTimeline, tripOverview } from './tripView';
@@ -46,15 +48,22 @@ export const historyScreen: ScreenFactory = (ctx) => {
 export const tripDetailScreen: ScreenFactory = (ctx, route) => {
   const body = el('div', { className: 'stack' }, el('p', { text: 'Loading' }));
   const element = page('Trip details', body);
+  const tripId = route.param ?? '';
   let disposed = false;
 
-  void Promise.all([getTrip(route.param ?? ''), listEventsForTrip(route.param ?? '')]).then(([trip, events]) => {
+  const load = async (): Promise<void> => {
+    const [trip, events] = await Promise.all([getTrip(tripId), listEventsForTrip(tripId)]);
     if (disposed) return;
+    const report = async (event: DetectionEvent): Promise<void> => {
+      await flagFalseAlarm(event.id, ctx.syncEnabled() ? ctx.outbox : null);
+      await load();
+    };
     replace(body, 
       trip ? tripOverview(trip) : el('p', { text: 'This trip was not found on this device.' }),
-      trip ? eventTimeline(trip, events) : null,
+      trip ? eventTimeline(trip, events, (event) => void report(event)) : null,
       button('Back to history', () => ctx.navigate({ name: 'history' }), 'button-quiet'),
     );
-  });
+  };
+  void load();
   return { element, dispose: () => { disposed = true; } };
 };

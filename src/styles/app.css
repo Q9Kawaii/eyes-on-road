@@ -669,3 +669,20 @@ progress {
     border-color: CanvasText;
   }
 }
+
+.button-small {
+  min-height: 40px;
+  padding: 0 var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.timeline-row {
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.timeline-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+}

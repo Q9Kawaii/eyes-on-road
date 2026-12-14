@@ -1,7 +1,7 @@
 import { breakSuggestion } from '../app/tripSummary';
 import type { DetectionEvent } from '../detection/types';
 import type { TripRecord } from '../storage/db';
-import { el, eventLabel, formatDateTime, formatDuration, formatDurationShort } from './dom';
+import { button, el, eventLabel, formatDateTime, formatDuration, formatDurationShort } from './dom';
 
 function stat(label: string, value: string): HTMLElement {
   return el('div', { className: 'stat' }, el('dd', { className: 'stat-value', text: value }), el('dt', { className: 'stat-label', text: label }));
@@ -41,8 +41,15 @@ export function tripOverview(trip: TripRecord): HTMLElement {
   );
 }
 
-/** Chronological event list for one trip. */
-export function eventTimeline(trip: TripRecord, events: readonly DetectionEvent[]): HTMLElement {
+/**
+ * Chronological event list for one trip. When `onFalseAlarm` is given, alerts
+ * that are not yet flagged get a button for reporting a false alarm.
+ */
+export function eventTimeline(
+  trip: TripRecord,
+  events: readonly DetectionEvent[],
+  onFalseAlarm?: (event: DetectionEvent) => void,
+): HTMLElement {
   const start = new Date(trip.startedAt).getTime();
   return el(
     'section',
@@ -56,9 +63,18 @@ export function eventTimeline(trip: TripRecord, events: readonly DetectionEvent[
           ...events.map((event) =>
             el(
               'li',
-              { className: 'list-row' },
+              { className: 'list-row timeline-row' },
               el('span', { text: `${formatDuration(new Date(event.startedAt).getTime() - start)}  ${eventLabel(event.type)}` }),
-              el('span', { className: 'muted', text: formatDurationShort(event.durationMs) }),
+              el(
+                'span',
+                { className: 'timeline-meta' },
+                el('span', { className: 'muted', text: formatDurationShort(event.durationMs) }),
+                event.falseAlarm
+                  ? el('span', { className: 'pill', text: 'False alarm' })
+                  : onFalseAlarm && event.level > 0
+                    ? button('Report false alarm', () => onFalseAlarm(event), 'button-quiet button-small')
+                    : null,
+              ),
             ),
           ),
         ),
