@@ -1,0 +1,124 @@
+import 'fake-indexeddb/auto';
+import { IDBFactory } from 'fake-indexeddb';
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { DetectionEvent } from '../detection/types';
+import { closeDb, type TripRecord } from './db';
+import { deleteAllLocalData, exportFileName, exportLocalData } from './dataExport';
+import {
+  CONSENT_VERSION,
+  DEFAULT_SETTINGS,
+  hasValidConsent,
+  loadBaseline,
+  loadProfile,
+  loadSettings,
+  recordConsent,
+  saveBaseline,
+  saveProfile,
+  saveSettings,
+} from './settings';
+import { countByType, listEventsForTrip, listOpenTrips, listTrips, saveEvent, saveTrip } from './trips';
+
+function trip(id: string, startedAt: string, endedAt: string | null = null): TripRecord {
+  return {
+    id,
+    startedAt,
+    endedAt,
+    source: 'phone',
+    device: 'test',
+    durationMs: 1000,
+    fatigueMax: 10,
+    fatigueAvg: 5,
+    alertCount: 0,
+    alertsByType: {},
+  };
+}
+
+function event(id: string, tripId: string, startedAt: string, type: DetectionEvent['type'] = 'YAWN'): DetectionEvent {
+  return { id, tripId, type, level: 1, startedAt, durationMs: 100, metrics: {} };
+}
+
+beforeEach(async () => {
+  await closeDb();
+  globalThis.indexedDB = new IDBFactory();
+});
+
+describe('settings', () => {
+  it('returns defaults and merges saved values', async () => {
+    expect(await loadSettings()).toEqual(DEFAULT_SETTINGS);
+    await saveSettings({ sensitivity: 'high' });
+    await saveSettings({ volume: 0.3 });
+    expect(await loadSettings()).toEqual({ ...DEFAULT_SETTINGS, sensitivity: 'high', volume: 0.3 });
+  });
+
+  it('stores the calibration baseline', async () => {
+    expect(await loadBaseline()).toBeNull();
+    const baseline = { earOpen: 0.3, marRest: 0.1, pitch: 2, yaw: 1 };
+    await saveBaseline(baseline, new Date('2026-01-01T00:00:00Z'));
+    expect(await loadBaseline()).toEqual({ baseline, calibratedAt: '2026-01-01T00:00:00.000Z' });
+  });
+});
+
+describe('consent', () => {
+  it('is absent until recorded and then carries a timestamp', async () => {
+    expect(hasValidConsent(await loadProfile())).toBe(false);
+    const profile = await recordConsent(new Date('2026-02-03T04:05:06Z'));
+    expect(profile.consentAt).toBe('2026-02-03T04:05:06.000Z');
+    expect(profile.consentVersion).toBe(CONSENT_VERSION);
+    expect(hasValidConsent(await loadProfile())).toBe(true);
+  });
+
+  it('keeps the driver name when consent is recorded', async () => {
+    await saveProfile({ driverName: 'A. Driver' });
+    await recordConsent();
+    expect((await loadProfile()).driverName).toBe('A. Driver');
+  });
+});
+
+describe('trips and events', () => {
+  it('lists trips newest first and respects the limit', async () => {
+    await saveTrip(trip('a', '2026-01-01T00:00:00Z'));
+    await saveTrip(trip('c', '2026-03-01T00:00:00Z'));
+    await saveTrip(trip('b', '2026-02-01T00:00:00Z'));
+    expect((await listTrips()).map((t) => t.id)).toEqual(['c', 'b', 'a']);
+    expect((await listTrips(2)).map((t) => t.id)).toEqual(['c', 'b']);
+  });
+
+  it('returns only the events of one trip in time order', async () => {
+    await saveEvent(event('e2', 't1', '2026-01-01T00:00:10Z'));
+    await saveEvent(event('e1', 't1', '2026-01-01T00:00:05Z'));
+    await saveEvent(event('e3', 't2', '2026-01-01T00:00:01Z'));
+    expect((await listEventsForTrip('t1')).map((e) => e.id)).toEqual(['e1', 'e2']);
+  });
+
+  it('finds trips that never ended', async () => {
+    await saveTrip(trip('open', '2026-01-01T00:00:00Z'));
+    await saveTrip(trip('done', '2026-01-02T00:00:00Z', '2026-01-02T01:00:00Z'));
+    expect((await listOpenTrips()).map((t) => t.id)).toEqual(['open']);
+  });
+
+  it('counts alerts by type and ignores informational events', () => {
+    const info: DetectionEvent = { ...event('i', 't', '2026-01-01T00:00:00Z', 'LOW_LIGHT'), level: 0 };
+    const counts = countByType([event('a', 't', 'x'), event('b', 't', 'x'), event('c', 't', 'x', 'HEAD_NOD'), info]);
+    expect(counts).toEqual({ YAWN: 2, HEAD_NOD: 1 });
+  });
+});
+
+describe('export and delete', () => {
+  it('exports all local records', async () => {
+    await saveTrip(trip('a', '2026-01-01T00:00:00Z'));
+    await saveEvent(event('e', 'a', '2026-01-01T00:00:01Z'));
+    const bundle = await exportLocalData(new Date('2026-05-06T00:00:00Z'));
+    expect(bundle.trips).toHaveLength(1);
+    expect(bundle.events).toHaveLength(1);
+    expect(bundle.exportedAt).toBe('2026-05-06T00:00:00.000Z');
+    expect(exportFileName(new Date('2026-05-06T00:00:00Z'))).toBe('eyes-on-road-export-2026-05-06.json');
+  });
+
+  it('deletes everything including consent', async () => {
+    await saveTrip(trip('a', '2026-01-01T00:00:00Z'));
+    await recordConsent();
+    await deleteAllLocalData();
+    expect(await listTrips()).toEqual([]);
+    expect(hasValidConsent(await loadProfile())).toBe(false);
+  });
+});
