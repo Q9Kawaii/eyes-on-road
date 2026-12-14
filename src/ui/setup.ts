@@ -184,6 +184,8 @@ export const setupScreen: ScreenFactory = (ctx, route) => {
     void requestNotificationPermission();
     const deviceId = runtime.device?.deviceId ?? null;
     await ctx.updateSettings({ cameraDeviceId: deviceId });
+    // Pick up changes the employer made since the last trip, unless the device is offline.
+    await ctx.refreshAlertSettings();
     if (recalibrating) ctx.navigate({ name: 'calibrate', param: 'replace' });
     else ctx.navigate({ name: ctx.store.state.baseline ? 'drive' : 'calibrate' });
   }

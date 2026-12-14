@@ -1,16 +1,10 @@
 import { listCameras } from '../camera/devices';
-import type { Sensitivity } from '../detection/types';
 import type { DriveTheme } from '../storage/db';
+import { describeAlertSettings } from '../shared/alertSettings';
 import { describeCalibration } from '../shared/relativeTime';
 import { deleteAllLocalData, downloadLocalData } from '../storage/dataExport';
 import { button, clear, el, field } from './dom';
 import { page, type ScreenFactory } from './screen';
-
-const SENSITIVITY_OPTIONS: readonly { value: Sensitivity; label: string }[] = [
-  { value: 'low', label: 'Low: fewer alerts, later warnings' },
-  { value: 'medium', label: 'Medium: recommended' },
-  { value: 'high', label: 'High: earlier warnings, more alerts' },
-];
 
 const DRIVE_THEME_OPTIONS: readonly { value: DriveTheme; label: string }[] = [
   { value: 'auto', label: 'Auto: dim when the device is in dark mode' },
@@ -22,26 +16,16 @@ export const settingsScreen: ScreenFactory = (ctx) => {
   const { settings, account } = ctx.store.state;
   const status = el('p', { className: 'field-hint', attrs: { role: 'status' } });
 
-  const sensitivity = el('select', {}, ...SENSITIVITY_OPTIONS.map((o) => el('option', { text: o.label, attrs: { value: o.value } })));
-  sensitivity.value = settings.sensitivity;
-  sensitivity.addEventListener('change', () => void ctx.updateSettings({ sensitivity: sensitivity.value as Sensitivity }));
-
   const driveTheme = el('select', {}, ...DRIVE_THEME_OPTIONS.map((o) => el('option', { text: o.label, attrs: { value: o.value } })));
   driveTheme.value = settings.driveTheme;
   driveTheme.addEventListener('change', () => void ctx.updateSettings({ driveTheme: driveTheme.value as DriveTheme }));
 
-  const voice = el('input', { attrs: { type: 'checkbox' } });
-  voice.checked = settings.voiceEnabled;
-  voice.addEventListener('change', () => void ctx.updateSettings({ voiceEnabled: voice.checked }));
-
-  const volume = el('input', { attrs: { type: 'range', min: '0.1', max: '1', step: '0.05', 'aria-label': 'Alarm volume' } });
-  volume.value = String(settings.volume);
-  volume.addEventListener('change', () => void ctx.updateSettings({ volume: Number(volume.value) }));
-
-  const vibration = el('input', { attrs: { type: 'checkbox' } });
-  vibration.checked = settings.vibrationEnabled;
-  vibration.disabled = !ctx.haptics.supported;
-  vibration.addEventListener('change', () => void ctx.updateSettings({ vibrationEnabled: vibration.checked }));
+  // Alerts are set by the employer in the fleet dashboard. The values shown are the last ones received.
+  const managedSummary = el('p', { className: 'muted' });
+  const renderManaged = () => {
+    managedSummary.textContent = describeAlertSettings(ctx.store.state.settings);
+  };
+  renderManaged();
 
   const camera = el('select', { attrs: { 'aria-label': 'Camera' } }, el('option', { text: 'Default camera', attrs: { value: '' } }));
   void listCameras().then((devices) => {
@@ -50,8 +34,8 @@ export const settingsScreen: ScreenFactory = (ctx) => {
   });
   camera.addEventListener('change', () => void ctx.updateSettings({ cameraDeviceId: camera.value || null }));
 
-  const test = button('Test alarm', () => {
-    ctx.alarm.setVolume(Number(volume.value));
+  const test = button('Test alert', () => {
+    ctx.alarm.setVolume(ctx.store.state.settings.volume);
     void ctx.alarm.testTone().then((ok) => {
       status.textContent = ok ? 'Test tone played.' : 'Audio could not be started. Check the volume and silent mode.';
     });
@@ -91,16 +75,18 @@ export const settingsScreen: ScreenFactory = (ctx) => {
     );
   }
   renderCalibration();
-  const unsubscribe = ctx.store.subscribe(renderCalibration);
+  const unsubscribe = ctx.store.subscribe(() => {
+    renderCalibration();
+    renderManaged();
+  });
 
   const element = page(
     'Settings',
     el('section', { className: 'card stack' },
       el('h2', { text: 'Alerts' }),
-      field('Sensitivity', sensitivity),
-      el('label', { className: 'check-row' }, voice, el('span', { text: 'Spoken warnings' })),
-      el('label', { className: 'check-row' }, vibration, el('span', { text: ctx.haptics.supported ? 'Vibration' : 'Vibration (not supported on this device)' })),
-      field('Alarm volume', volume),
+      el('p', { text: 'Alert settings are managed by your employer.' }),
+      managedSummary,
+      el('p', { className: 'field-hint', text: 'Changes made by your employer apply the next time the app is online and you start a trip.' }),
       test,
       status,
     ),

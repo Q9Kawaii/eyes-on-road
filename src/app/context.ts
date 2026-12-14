@@ -5,7 +5,8 @@ import { Voice } from '../alerts/voice';
 import { createOutboxStorage } from '../storage/outboxStore';
 import { clearBaseline, loadProfile, lookupBaseline, loadSettings, saveBaseline, saveProfile, saveSettings } from '../storage/settings';
 import type { AppSettings, LocalProfile } from '../storage/db';
-import { DRIVER_SESSION_MESSAGE, driverSessionProblem } from '../sync/access';
+import { AlertSettingsApi } from '../sync/alertSettings';
+import { DRIVER_SESSION_MESSAGE, driverSessionProblem, isDriverSession } from '../sync/access';
 import { AuthService } from '../sync/auth';
 import { Outbox } from '../sync/outbox';
 import { createSupabaseSink } from '../sync/remote';
@@ -31,6 +32,11 @@ export interface AppContext {
   navigate(route: Route): void;
   updateSettings(patch: Partial<AppSettings>): Promise<void>;
   updateProfile(patch: Partial<LocalProfile>): Promise<void>;
+  /**
+   * Fetches the alert settings an employer set for this driver and caches them in the app settings.
+   * Offline or on failure the cached values stay in use. Never rejects and never waits longer than a few seconds.
+   */
+  refreshAlertSettings(): Promise<void>;
   storeBaseline(baseline: Baseline): Promise<void>;
   /** Forgets the calibration so the next trip recalibrates. */
   resetBaseline(): Promise<void>;
@@ -40,6 +46,19 @@ export interface AppContext {
   reload(): Promise<void>;
   /** True when finished trips should be queued for synchronisation. */
   syncEnabled(): boolean;
+}
+
+const ALERT_SETTINGS_TIMEOUT_MS = 3000;
+
+/** Resolves when the promise does or after `ms`, whichever comes first. */
+function withTimeout(promise: Promise<void>, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    void promise.finally(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
 }
 
 export function createContext(router: Router): AppContext {
@@ -60,6 +79,26 @@ export function createContext(router: Router): AppContext {
       })
     : null;
 
+  const alertApi = new AlertSettingsApi(client);
+  let refreshing: Promise<void> | null = null;
+  const refreshAlertSettings = (): Promise<void> => {
+    const { userId } = auth.state;
+    if (!userId || !isDriverSession(auth.state) || !navigator.onLine) return Promise.resolve();
+    refreshing ??= withTimeout(
+      alertApi
+        .load(userId)
+        .then(async ({ settings }) => {
+          // The employer's values replace the cached ones only when they were read successfully.
+          if (isDriverSession(auth.state) && auth.state.userId === userId) store.set({ settings: await saveSettings(settings) });
+        })
+        .catch(() => undefined),
+      ALERT_SETTINGS_TIMEOUT_MS,
+    ).finally(() => {
+      refreshing = null;
+    });
+    return refreshing;
+  };
+
   let knownUser: string | null = null;
   auth.on('change', (account) => {
     store.set({ account });
@@ -73,7 +112,9 @@ export function createContext(router: Router): AppContext {
     // Rows are attributed to whoever is signed in when they are sent, so a queue
     // must never be handed to a different account.
     if (account.userId !== null && knownUser !== null && account.userId !== knownUser) void outbox?.clear();
+    const signedInNow = account.userId !== null && account.userId !== knownUser;
     if (account.userId !== null) knownUser = account.userId;
+    if (signedInNow && isDriverSession(account)) void refreshAlertSettings();
     void outbox?.flush();
   });
   window.addEventListener('online', () => {
@@ -96,6 +137,7 @@ export function createContext(router: Router): AppContext {
     async updateSettings(patch) {
       store.set({ settings: await saveSettings(patch) });
     },
+    refreshAlertSettings,
     async updateProfile(patch) {
       store.set({ profile: await saveProfile(patch) });
     },
@@ -125,6 +167,7 @@ export async function initialise(ctx: AppContext): Promise<void> {
   const abandoned = await closeOpenTrips();
   await ctx.reload();
   await ctx.auth.init();
+  await ctx.refreshAlertSettings();
   if (ctx.outbox && ctx.syncEnabled()) {
     for (const trip of abandoned) await ctx.outbox.enqueueTrip(trip.id);
   }
