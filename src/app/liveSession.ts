@@ -1,0 +1,91 @@
+import type { Alarm } from '../alerts/alarm';
+import { DemoAlerts } from '../alerts/demoAlerts';
+import type { Flash } from '../alerts/flash';
+import { DetectionEngine } from '../detection/engine';
+import { DetectionPipeline } from '../detection/pipeline';
+import type { Baseline, DetectionEventType, Sensitivity } from '../detection/types';
+import { AdaptiveQuality } from '../platform/performance';
+import { getFaceDelegate } from '../vision/landmarker';
+import type { MonitorEnvironment, MonitorFeed, MonitorSource } from './monitorFeed';
+import type { VisionRuntime } from './runtime';
+
+export interface LiveSessionDeps {
+  runtime: VisionRuntime;
+  alarm: Alarm;
+  flash: Flash;
+  baseline: Baseline;
+  sensitivity: Sensitivity;
+  feed: MonitorFeed;
+}
+
+const ALERT_TICK_MS = 100;
+
+/**
+ * Camera, pipeline and engine for the live monitor. Nothing is saved or queued
+ * for synchronisation: events only reach the screen and the demo alerts.
+ */
+export class LiveSession implements MonitorSource {
+  private readonly engine: DetectionEngine;
+  private readonly alerts: DemoAlerts;
+  private readonly quality: AdaptiveQuality;
+  private pipeline: DetectionPipeline | null = null;
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private running = false;
+
+  constructor(private readonly deps: LiveSessionDeps) {
+    this.engine = new DetectionEngine({ tripId: 'live-monitor', baseline: deps.baseline, sensitivity: deps.sensitivity });
+    this.alerts = new DemoAlerts({ alarm: deps.alarm, flash: deps.flash });
+    this.quality = new AdaptiveQuality((profile) => {
+      this.pipeline?.setTargetFps(profile.fps);
+      void deps.runtime.applyProfile(profile);
+    });
+  }
+
+  get active(): boolean {
+    return this.running;
+  }
+
+  /** Starts the pipeline. The camera must already be running. */
+  async start(): Promise<void> {
+    const { runtime, feed } = this.deps;
+    const models = await runtime.loadModels();
+    if (this.running) return;
+    this.running = true;
+    this.pipeline = new DetectionPipeline({
+      video: runtime.video,
+      landmarker: models.landmarker,
+      phoneDetector: models.phoneDetector,
+      engine: this.engine,
+      onUpdate: (update) => {
+        for (const event of update.started) this.alerts.handleStart(event.id, event.level);
+        for (const event of update.ended) this.alerts.handleEnd(event.id);
+        feed.onEvents(update.started, update.ended);
+      },
+      onFrame: (ms, now) => this.quality.report(ms, now),
+      onDebug: (frame) => feed.onFrame(frame, this.engine.getDebugState()),
+    });
+    this.pipeline.start();
+    this.timer = setInterval(() => this.alerts.tick(), ALERT_TICK_MS);
+  }
+
+  stop(): void {
+    this.running = false;
+    this.pipeline?.stop();
+    this.pipeline = null;
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    this.alerts.reset();
+  }
+
+  setSound(enabled: boolean): void {
+    this.alerts.setSound(enabled);
+  }
+
+  isActive(type: DetectionEventType): boolean {
+    return this.engine.isActive(type);
+  }
+
+  environment(): MonitorEnvironment {
+    return { profile: this.quality.profile.label, delegate: getFaceDelegate() ?? '--' };
+  }
+}
