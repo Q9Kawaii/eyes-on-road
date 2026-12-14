@@ -11,7 +11,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 };
 
 /** Bump when the consent text changes materially so drivers are asked again. */
-export const CONSENT_VERSION = 1;
+export const CONSENT_VERSION = 2;
 
 export const EMPTY_PROFILE: LocalProfile = { driverName: '', consentAt: null, consentVersion: 0 };
 
