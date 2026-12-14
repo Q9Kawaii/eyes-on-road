@@ -1,0 +1,66 @@
+import { el } from '../../../src/ui/dom';
+import { displayName, statsFor } from '../analytics/metrics';
+import { canSeeFleet, type ViewFactory } from '../context';
+import { hrefFor } from '../router';
+import { backLink, formatHours, kpi, loadInto, notice, pageHead, riskBadge } from '../ui/components';
+import { eventsTable } from '../ui/eventsTable';
+import { breakdownPanel, trendPanel } from '../ui/fleetCharts';
+import { rangePicker } from '../ui/rangePicker';
+import { tripsTable } from '../ui/tripsTable';
+
+const RECENT_EVENT_LIMIT = 100;
+
+/** One driver: trends, trips and recent events for the selected range. */
+export const driverDetailView: ViewFactory = (ctx, route) => {
+  const driverId = route.param ?? '';
+  const head = el('div');
+  const body = el('div');
+  const element = el('div', {}, backLink('All drivers', hrefFor({ name: 'drivers', param: null })), head, body);
+
+  if (!canSeeFleet(ctx.auth.state.role)) {
+    body.append(notice('Fleet views need a manager role.', 'warn'));
+    return { element };
+  }
+
+  const render = (): void => {
+    const days = ctx.range.get();
+    head.replaceChildren(pageHead('Driver', rangePicker(days, (next) => {
+      ctx.range.set(next);
+      render();
+    })));
+    loadInto(body, () => ctx.data.get(days), (data) => {
+      const member = data.members.find((m) => m.id === driverId);
+      const trips = data.trips.filter((t) => t.driver_id === driverId);
+      const events = data.events.filter((e) => e.driver_id === driverId);
+      if (!member && trips.length === 0) return [notice('This driver was not found in your company.', 'warn')];
+      const name = member ? displayName(member) : 'Former member';
+      const stats = statsFor(driverId, name, trips, events);
+      head.replaceChildren(pageHead(name, riskBadge(stats.risk, stats.level), rangePicker(days, (next) => {
+        ctx.range.set(next);
+        render();
+      })));
+      return [
+        el(
+          'div',
+          { className: 'grid grid-kpi' },
+          kpi('Trips', String(stats.trips)),
+          kpi('Driving hours', formatHours(stats.hours)),
+          kpi('Alerts per hour', stats.alertsPerHour.toFixed(2), `${stats.alerts} alerts`),
+          kpi('Microsleeps', String(stats.microsleeps)),
+          kpi('Phone use events', String(stats.phoneUse)),
+          kpi('Fatigue average / max', `${stats.fatigueAvg.toFixed(0)} / ${stats.fatigueMax}`),
+        ),
+        el('div', { className: 'grid grid-two' }, trendPanel(trips, events, days, 'Alerts per hour by day'), breakdownPanel(events, 'Alerts by type')),
+        el('section', { className: 'panel' }, el('h2', { text: 'Trips' }), tripsTable(trips, `Trips of ${name}`)),
+        el(
+          'section',
+          { className: 'panel' },
+          el('h2', { text: 'Recent events' }),
+          eventsTable(events.filter((e) => e.level >= 1).slice(0, RECENT_EVENT_LIMIT), `Recent events of ${name}`, true),
+        ),
+      ];
+    }, `Loading the last ${days} days`);
+  };
+  render();
+  return { element };
+};
