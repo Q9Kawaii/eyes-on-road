@@ -15,6 +15,7 @@ import { WakeLockManager } from '../platform/wakeLock';
 import { Emitter } from '../shared/emitter';
 import type { AppSettings, TripRecord } from '../storage/db';
 import { listEventsForTrip, saveEvent, saveTrip } from '../storage/trips';
+import { flagFalseAlarm } from './feedback';
 import type { Outbox } from '../sync/outbox';
 import type { VisionRuntime } from './runtime';
 import { buildTripRecord } from './tripSummary';
@@ -70,6 +71,8 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> {
   private cameraLostAt: number | null = null;
   private cameraLostEvent: DetectionEvent | null = null;
   private lastHud: HudState | null = null;
+  /** Alerts flagged while their event was still open and not yet stored. */
+  private readonly pendingFalseAlarms = new Set<string>();
 
   constructor(private readonly deps: TripSessionDeps) {
     super();
@@ -152,6 +155,16 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> {
   acknowledge(): void {
     this.escalation.acknowledge();
     this.publish();
+  }
+
+  /** The driver reports that an alert was unwarranted. Safe to call while the event is still open. */
+  async markFalseAlarm(eventId: string): Promise<void> {
+    this.pendingFalseAlarms.add(eventId);
+    try {
+      await flagFalseAlarm(eventId, this.deps.outbox);
+    } catch (error) {
+      this.emit('error', error instanceof Error ? error : new Error('Could not save the feedback'));
+    }
   }
 
   dismissResume(): void {
@@ -239,9 +252,11 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> {
   }
 
   private async persist(event: DetectionEvent): Promise<void> {
+    const flagged = this.pendingFalseAlarms.has(event.id);
     try {
-      await saveEvent(event);
+      await saveEvent(flagged ? { ...event, falseAlarm: true } : event);
       await this.deps.outbox?.enqueueEvent(event);
+      if (flagged) await this.deps.outbox?.enqueueFalseAlarm(event.id, event.tripId);
     } catch (error) {
       this.emit('error', error instanceof Error ? error : new Error('Could not save an event'));
     }
