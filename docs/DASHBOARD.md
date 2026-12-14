@@ -6,27 +6,52 @@ The dashboard lives at `/dashboard`. It reads data through the signed-in user's 
 
 | Role | Access |
 | --- | --- |
-| admin | Whole company, team page, role changes. Created by the person who creates the company. |
-| manager | Whole company, read only. |
-| driver | Own trips and events only. The dashboard shows a note that fleet views need a manager role. |
+| Platform owner | Any confirmed account whose email is listed in `public.platform_admins`. Creates and deactivates companies, adds employers, sees every company through the company switcher in the header. |
+| Employer (`admin`) | One company. Sees its drivers, trips and events. Adds managers and drivers, changes roles, deactivates managers and drivers. |
+| Manager | One company, same data as the employer. Adds drivers and deactivates them. Cannot add managers or change roles. |
+| Driver | Own trips and events only. Drivers use the driver app. The dashboard shows only their own figures. |
 
-New members join as drivers. An admin promotes a driver to manager or demotes a manager to driver on the Team page. An admin cannot change their own role.
+A signed-in person with no company, who is not the platform owner, sees "This account has no access yet. Ask your administrator." A deactivated account sees a message saying so.
 
-## Invite flow
+## Sign in
 
-1. A person signs up with email, password and full name.
-2. With no company, the dashboard offers Create company or Join with invite code.
-3. Creating a company makes the person its admin and generates an eight character invite code.
-4. The admin shares the code from the Team page. Drivers enter it in the driver app account screen or on the dashboard.
-5. Joining sets the driver's company. Trips recorded afterwards are synchronised to that company.
+The dashboard offers email and password, Continue with Google, and "Email me a sign-in link". A forgotten password is reset with the "Forgot password?" link, which emails a link and then asks for a new password. There is no public sign up.
+
+- Google and email links return to `/dashboard/`. Setup of Google is in [GOOGLE_SIGN_IN.md](GOOGLE_SIGN_IN.md).
+- The sign-in link and the reset link use the code flow, so open the email in the same browser that asked for it.
+- An email link can create an account for a new address. That account has no access until an administrator adds it to a company, or the address is a platform owner.
+
+## Setting up a company
+
+1. The platform owner signs in and opens Companies.
+2. Create company. The company code is shown once in a panel and stays visible in the table.
+3. Add employer: pick the company, enter the email and full name. Leave the temporary password empty to have one generated. It is shown once with a copy button, so share it securely. The employer can also use Google or an email link with the same address.
+4. The employer signs in, and can then add managers on the Team page and drivers on the Driver accounts page.
+5. Deactivating a company blocks adding drivers. Use Open in the table or the header switcher to work inside any company.
+
+## Driver accounts
+
+On Driver accounts, employers and managers add a driver with a Driver ID (2 to 32 letters, digits or hyphens, unique in the company), a full name and a PIN of 6 to 12 digits. Generate creates a random PIN. After creation the company code, Driver ID and PIN are shown once with copy buttons. Give them to the driver in person.
+
+- Reset PIN generates a new PIN and shows it once. The old PIN stops working.
+- Deactivate stops the driver from signing in. Reactivate restores access. Data stays.
+- The table shows Driver ID, name, status and the last trip within 90 days.
+
+The driver opens the app, then Account, and enters the company code, Driver ID and PIN. The company code is also shown on the Driver accounts and Team pages.
+
+## Team
+
+The Team page lists employers and managers. Employers add managers by email, optionally with a temporary password that is shown once. Employers change roles between manager and driver. Only the platform owner assigns the employer role. Nobody changes their own role or status. Deactivating a manager blocks their sign in.
 
 ## Pages
 
+- Companies (platform owner): list, create, activate and deactivate, add employer.
 - Overview: key figures for 7, 30 or 90 days, a fleet trend and the alert type breakdown.
 - Drivers: sortable, searchable table with CSV export.
 - Driver detail: figures, trend, trips and recent events for one driver.
 - Trip detail: event timeline on a time axis. Dashed outlines mark alerts that the driver reported as false alarms.
-- Team: invite code and members.
+- Driver accounts: Driver IDs, PINs and status.
+- Team: company code, staff, roles and status.
 
 ## Metric definitions
 
