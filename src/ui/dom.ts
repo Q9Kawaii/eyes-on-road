@@ -109,3 +109,9 @@ export function eventLabel(type: string): string {
 export function formatDurationShort(ms: number): string {
   return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`;
 }
+
+/** Replaces all children of a node, skipping empty values. */
+export function replace(parent: ParentNode & Node, ...children: Child[]): void {
+  clear(parent);
+  append(parent, children);
+}
