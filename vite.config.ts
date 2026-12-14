@@ -1,8 +1,44 @@
 import { fileURLToPath } from 'node:url';
+import { VitePWA } from 'vite-plugin-pwa';
 import { defineConfig } from 'vitest/config';
+
+const MAX_PRECACHE_BYTES = 32 * 1024 * 1024;
 
 export default defineConfig({
   base: '/',
+  plugins: [
+    VitePWA({
+      registerType: 'autoUpdate',
+      injectRegister: false,
+      manifest: {
+        name: 'EyesOnRoad',
+        short_name: 'EyesOnRoad',
+        description: 'Drowsiness and distraction monitor for drivers. Video is analysed on the device.',
+        start_url: '/',
+        scope: '/',
+        display: 'standalone',
+        orientation: 'any',
+        background_color: '#0b0d10',
+        theme_color: '#0b0d10',
+        categories: ['navigation', 'utilities'],
+        icons: [
+          { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: '/icons/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          { src: '/icons/icon.svg', sizes: 'any', type: 'image/svg+xml' },
+        ],
+      },
+      workbox: {
+        // The app shell, the vision models and the MediaPipe WebAssembly files all work offline.
+        globPatterns: ['**/*.{js,css,html,svg,png,webmanifest,wasm,task,tflite}'],
+        globIgnores: ['dashboard/**'],
+        maximumFileSizeToCacheInBytes: MAX_PRECACHE_BYTES,
+        navigateFallback: '/index.html',
+        navigateFallbackDenylist: [/^\/dashboard/],
+        cleanupOutdatedCaches: true,
+      },
+    }),
+  ],
   build: {
     target: 'es2022',
     rollupOptions: {
