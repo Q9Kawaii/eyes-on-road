@@ -1,7 +1,8 @@
 import type { FaceLandmarker, ObjectDetector } from '@mediapipe/tasks-vision';
 import { FrameQualitySampler } from '../vision/frameQuality';
 import { computeFaceMetrics } from '../vision/metrics';
-import { hasPhone } from '../vision/phoneDetector';
+import { collectPhoneBoxes } from '../vision/phoneDetector';
+import { createDebugFrame, type DebugFrame, type PhoneBox } from './debug';
 import type { DetectionEngine, EngineUpdate } from './engine';
 import type { FaceMetrics, FrameLight, FrameSample } from './types';
 
@@ -21,6 +22,11 @@ export interface PipelineOptions {
   onUpdate: (update: EngineUpdate) => void;
   /** Called for every processed frame with its processing time. */
   onFrame?: (processingMs: number, now: number) => void;
+  /**
+   * Called after every processed frame with the landmarks, metrics and phone
+   * boxes. The frame object is reused, so copy anything that must be kept.
+   */
+  onDebug?: (frame: DebugFrame) => void;
   onError?: (error: unknown) => void;
   targetFps?: number;
 }
@@ -43,6 +49,8 @@ export class DetectionPipeline {
   /** Reused for every frame so the loop does not allocate a sample each time. */
   private readonly sample: FrameSample = { t: 0, face: null, phoneDetected: null, light: null };
   private readonly light: FrameLight = { mean: 0, stdDev: 0 };
+  private readonly debug: DebugFrame = createDebugFrame();
+  private readonly phoneBoxes: PhoneBox[] = [];
 
   private running = false;
   private handle = 0;
@@ -64,6 +72,8 @@ export class DetectionPipeline {
     this.sampler = options.sampler ?? new FrameQualitySampler();
     this.useVideoCallback = typeof this.video.requestVideoFrameCallback === 'function';
     this.minIntervalMs = 1000 / (options.targetFps ?? 30);
+    this.debug.phoneAvailable = options.phoneDetector !== null;
+    this.debug.phoneBoxes = this.phoneBoxes;
   }
 
   get isRunning(): boolean {
@@ -121,6 +131,7 @@ export class DetectionPipeline {
     this.frameCount += 1;
     const sample = this.sample;
     sample.t = t;
+    this.debug.landmarks = null;
     sample.face = this.detectFace(t);
     sample.phoneDetected = null;
     if (this.phoneDetector && this.frameCount % PHONE_DETECT_EVERY === 0) {
@@ -148,6 +159,18 @@ export class DetectionPipeline {
     }
     this.lastProcessedAt = started;
     this.options.onFrame?.(elapsed, done);
+
+    const onDebug = this.options.onDebug;
+    if (onDebug) {
+      const debug = this.debug;
+      debug.t = t;
+      debug.face = sample.face;
+      debug.videoWidth = this.video.videoWidth;
+      debug.videoHeight = this.video.videoHeight;
+      debug.processingMs = this.avgMs;
+      debug.fps = this.fps;
+      onDebug(debug);
+    }
   }
 
   private detectFace(t: number): FaceMetrics | null {
@@ -156,6 +179,7 @@ export class DetectionPipeline {
       const landmarks = result.faceLandmarks[0];
       const matrix = result.facialTransformationMatrixes?.[0]?.data;
       if (!landmarks || !matrix) return null;
+      this.debug.landmarks = landmarks;
       return computeFaceMetrics({
         landmarks,
         matrix,
@@ -170,7 +194,13 @@ export class DetectionPipeline {
 
   private detectPhone(t: number): boolean | null {
     try {
-      return hasPhone(this.phoneDetector?.detectForVideo(this.video, t).detections ?? []);
+      const detections = this.phoneDetector?.detectForVideo(this.video, t).detections ?? [];
+      this.phoneBoxes.length = 0;
+      collectPhoneBoxes(detections, this.phoneBoxes);
+      let best = 0;
+      for (const box of this.phoneBoxes) best = Math.max(best, box.score);
+      this.debug.phoneScore = best;
+      return best > 0;
     } catch (error) {
       this.options.onError?.(error);
       return null;
