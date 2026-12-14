@@ -12,7 +12,7 @@ test('consent leads to a camera preview on the setup screen', async ({ page }) =
 
   await page.getByLabel(/I have read this and agree/).check();
   await page.getByRole('button', { name: 'Accept and continue' }).click();
-  await expect(page.getByRole('heading', { name: 'EyesOnRoad' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Ready to drive' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Start trip' }).click();
   await expect(page.getByRole('heading', { name: 'Set up the camera' })).toBeVisible();
