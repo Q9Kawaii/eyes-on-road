@@ -1,0 +1,31 @@
+import { describe, expect, it } from 'vitest';
+import { redirectFor, type GuardState } from './guard';
+
+const ready: GuardState = { hasConsent: true, cameraActive: true, hasBaseline: true };
+
+describe('redirectFor', () => {
+  it('sends every screen except consent to consent until it is accepted', () => {
+    const state = { ...ready, hasConsent: false };
+    expect(redirectFor({ name: 'home' }, state)).toEqual({ name: 'consent' });
+    expect(redirectFor({ name: 'setup' }, state)).toEqual({ name: 'consent' });
+    expect(redirectFor({ name: 'consent' }, state)).toBeNull();
+  });
+
+  it('requires an open camera for calibration and driving', () => {
+    const state = { ...ready, cameraActive: false };
+    expect(redirectFor({ name: 'calibrate' }, state)).toEqual({ name: 'setup' });
+    expect(redirectFor({ name: 'drive' }, state)).toEqual({ name: 'setup' });
+    expect(redirectFor({ name: 'setup' }, state)).toBeNull();
+  });
+
+  it('requires a calibration before driving', () => {
+    expect(redirectFor({ name: 'drive' }, { ...ready, hasBaseline: false })).toEqual({ name: 'calibrate' });
+    expect(redirectFor({ name: 'drive' }, ready)).toBeNull();
+  });
+
+  it('lets history and settings open without a camera', () => {
+    const state = { hasConsent: true, cameraActive: false, hasBaseline: false };
+    expect(redirectFor({ name: 'history' }, state)).toBeNull();
+    expect(redirectFor({ name: 'settings' }, state)).toBeNull();
+  });
+});
