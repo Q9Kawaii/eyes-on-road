@@ -2,7 +2,7 @@ import { Flash } from '../alerts/flash';
 import { LiveSession } from '../app/liveSession';
 import { CameraError } from '../camera/errors';
 import { CALIBRATION_DURATION_MS, Calibrator, type CalibrationFailure } from '../detection/calibration';
-import type { Baseline } from '../detection/types';
+import type { AlertLevel, Baseline } from '../detection/types';
 import { PreviewAnalyzer } from '../vision/previewAnalyzer';
 import { FAILURE_TEXT } from './calibrate';
 import { button, el } from './dom';
@@ -26,6 +26,14 @@ export const liveScreen: ScreenFactory = (ctx) => {
   const flash = new Flash(flashInner);
 
   const status = el('p', { className: 'mon-status-line', attrs: { role: 'status' } });
+  // A small hint for level 1 alerts, and a larger notice while the siren plays. Neither blocks the screen.
+  const hint = el('p', { className: 'alert-banner', attrs: { role: 'status', hidden: '' } });
+  const showAlertLevel = (level: AlertLevel): void => {
+    hint.hidden = level === 0;
+    if (level === 0) return;
+    hint.dataset.level = String(level);
+    hint.textContent = level === 1 ? 'Warning' : level === 2 ? 'Alert' : 'Microsleep detected. Find a safe place to stop.';
+  };
   const errorText = el('p', { className: 'error-text', attrs: { role: 'alert' } });
 
   const soundButton = button('', () => toggleSound(), 'button-secondary');
@@ -84,6 +92,7 @@ export const liveScreen: ScreenFactory = (ctx) => {
   function stopSession(): void {
     session?.stop();
     session = null;
+    showAlertLevel(0);
     view.attach(null);
   }
 
@@ -150,6 +159,7 @@ export const liveScreen: ScreenFactory = (ctx) => {
       baseline,
       sensitivity: ctx.store.state.settings.sensitivity,
       feed: view.feed,
+      onAlertLevel: showAlertLevel,
     });
     next.setSound(soundOn);
     session = next;
@@ -208,6 +218,7 @@ export const liveScreen: ScreenFactory = (ctx) => {
     calibrationPanel,
     view.element,
     flashHost,
+    hint,
   );
   // Audio can only start after a tap, so the first touch anywhere unlocks it.
   element.addEventListener('pointerdown', () => void ctx.alarm.unlock(), { once: true });

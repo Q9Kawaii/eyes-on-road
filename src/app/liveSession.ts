@@ -1,6 +1,7 @@
 import type { Alarm } from '../alerts/alarm';
 import { DemoAlerts } from '../alerts/demoAlerts';
 import type { Flash } from '../alerts/flash';
+import type { AlertLevel } from '../detection/types';
 import { DetectionEngine } from '../detection/engine';
 import { DetectionPipeline } from '../detection/pipeline';
 import type { Baseline, DetectionEventType, Sensitivity } from '../detection/types';
@@ -16,6 +17,8 @@ export interface LiveSessionDeps {
   baseline: Baseline;
   sensitivity: Sensitivity;
   feed: MonitorFeed;
+  /** Called when the level shown by the alerts changes. Level 1 is a silent hint. */
+  onAlertLevel?: (level: AlertLevel) => void;
 }
 
 const ALERT_TICK_MS = 100;
@@ -34,7 +37,7 @@ export class LiveSession implements MonitorSource {
 
   constructor(private readonly deps: LiveSessionDeps) {
     this.engine = new DetectionEngine({ tripId: 'live-monitor', baseline: deps.baseline, sensitivity: deps.sensitivity });
-    this.alerts = new DemoAlerts({ alarm: deps.alarm, flash: deps.flash });
+    this.alerts = new DemoAlerts({ alarm: deps.alarm, flash: deps.flash }, undefined, (level) => deps.onAlertLevel?.(level));
     this.quality = new AdaptiveQuality((profile) => {
       this.pipeline?.setTargetFps(profile.fps);
       void deps.runtime.applyProfile(profile);
@@ -57,7 +60,7 @@ export class LiveSession implements MonitorSource {
       phoneDetector: models.phoneDetector,
       engine: this.engine,
       onUpdate: (update) => {
-        for (const event of update.started) this.alerts.handleStart(event.id, event.level);
+        for (const event of update.started) this.alerts.handleStart(event.id, event.type, event.level);
         for (const event of update.ended) this.alerts.handleEnd(event.id);
         feed.onEvents(update.started, update.ended);
       },

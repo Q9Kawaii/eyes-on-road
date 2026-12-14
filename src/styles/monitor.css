@@ -643,3 +643,8 @@
 .alert-siren .button-secondary {
   align-self: center;
 }
+
+.alert-banner[data-level='3'] {
+  background: #b3141b;
+  color: #fff;
+}
