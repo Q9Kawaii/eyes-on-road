@@ -162,6 +162,7 @@ test('the live monitor renders a card for every detector', async ({ page }) => {
     'Head pose',
     'Looking away',
     'Phone use',
+    'Looking at phone',
     'Face presence',
     'Stand',
     'Camera quality',

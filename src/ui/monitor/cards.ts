@@ -1,5 +1,5 @@
 import type { MonitorEnvironment } from '../../app/monitorFeed';
-import { CADENCE, MOUNT, RULES } from '../../detection/config';
+import { CADENCE, LOOK_PHONE, MOUNT, RULES } from '../../detection/config';
 import type { DebugFrame, EngineDebugState } from '../../detection/debug';
 import type { DetectionEventType } from '../../detection/types';
 import { NORMAL_BLINK_MAX, NORMAL_BLINK_MIN } from '../../detection/fatigueScore';
@@ -354,6 +354,50 @@ function phoneCard(): CardView {
   };
 }
 
+function lookPhoneCard(): CardView {
+  const card = new Card('lookphone', 'Looking at phone');
+  const state = big('--');
+  const gazeDown = small('--');
+  const gazeBar = new Bar([{ at: LOOK_PHONE.gazeDown }]);
+  const timerText = small('0.0 s');
+  const timerBar = new Bar([]);
+  const note = new TextSlot('mon-hint', '');
+  card.body.append(
+    state.element,
+    metricRow('Gaze below road baseline', gazeDown, gazeBar),
+    metricRow('Looking for', timerText, timerBar),
+    el('p', { className: 'mon-hint' }, note.element),
+  );
+  return {
+    card,
+    update({ s, frame, isActive }) {
+      const face = frame.face;
+      const triggered = isActive('LOOKING_AT_PHONE');
+      const stateText = !s.faceVisible
+        ? 'NO FACE'
+        : s.lookPhone === 'screen'
+          ? 'SCREEN'
+          : s.lookPhone === 'lap'
+            ? 'LAP'
+            : 'NO';
+      state.set(stateText);
+      state.tone(!s.faceVisible ? 'idle' : s.lookPhone === 'no' ? 'ok' : 'bad');
+      const down = Math.max(0, -s.gazeDownDelta);
+      gazeDown.set(face ? fixed(down) : '--');
+      gazeBar.set(face ? down / (LOOK_PHONE.gazeDown * 2) : 0, down >= LOOK_PHONE.gazeDown ? 'warn' : 'ok');
+      timerText.set(`${formatSeconds(s.lookPhoneMs)} / ${formatSeconds(s.lookPhoneLimitMs)}`);
+      timerBar.set(s.lookPhoneMs / s.lookPhoneLimitMs, triggered ? 'bad' : 'warn');
+      const parts: string[] = [];
+      if (!s.lookPhoneScreenAvailable) {
+        parts.push('Screen check off: the phone is almost straight ahead of the road view, so looking at it cannot be told from looking at the road.');
+      }
+      parts.push(s.phoneGazeDown ? 'A phone is in view and the eyes point down.' : `Lap: eyes ${LOOK_PHONE.gazeDown} below the road view, or head pitch beyond ${LOOK_PHONE.pitchDeg}\u00b0 with a smaller drop.`);
+      note.set(parts.join(' '));
+      card.light(s.t, triggered ? 'triggered' : s.lookPhone !== 'no' ? 'building' : s.faceVisible ? 'ok' : 'idle');
+    },
+  };
+}
+
 function faceCard(): CardView {
   const card = new Card('face', 'Face presence');
   const state = big('--');
@@ -498,6 +542,7 @@ export function createCards(spark: Sparkline): CardView[] {
     headCard(),
     gazeCard(),
     phoneCard(),
+    lookPhoneCard(),
     faceCard(),
     standCard(),
     cameraCard(),
