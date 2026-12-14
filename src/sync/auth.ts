@@ -1,8 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import type { Role } from '../shared/dbTypes';
 import { Emitter } from '../shared/emitter';
 import { getSupabase } from './supabase';
 
-export type UserRole = 'admin' | 'manager' | 'driver';
+export type UserRole = Role;
 
 export interface AccountState {
   /** False when the build has no backend configuration. */
