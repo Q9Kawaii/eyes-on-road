@@ -62,6 +62,33 @@ export const RULES = {
   eventWindowMs: 10 * 60_000,
 } as const;
 
+/** Detection of the phone being taken out of its windscreen stand, from the motion sensors. Gravity angles are in degrees. */
+export const MOUNT = {
+  /** The reference orientation is the median of the samples in this window after calibration. */
+  referenceMs: 1000,
+  referenceMinSamples: 10,
+  /** Time constant of the low-pass filter that isolates gravity. Vibration, braking and turns are shorter than this or too weak to move it far. */
+  gravityTauMs: 500,
+  /** Removed when the gravity angle from the reference stays above this angle for this long. */
+  removedAngleDeg: 30,
+  removedHoldMs: 2000,
+  /** Removed also when the phone is being handled: strong movement beyond gravity for this long together with a tilt. */
+  handlingAccel: 4,
+  handlingHoldMs: 700,
+  /** Handling counts as continuous across gaps shorter than this, so brief spikes are tolerated. */
+  handlingGapMs: 150,
+  handlingAngleDeg: 15,
+  /** Back in the stand when the angle stays within this for this long. */
+  restoredAngleDeg: 12,
+  restoredHoldMs: 3000,
+  /** After a return, a new removal is ignored for this long. */
+  cooldownMs: 30_000,
+  /** Without a usable sensor sample for this long, the feature counts as unavailable. */
+  noSignalMs: 3000,
+  /** A longer gap between samples restarts the filter. */
+  gapResetMs: 2000,
+} as const;
+
 /** Minimum time after an event of a type ends before another may start. */
 export const COOLDOWN_MS: Partial<Record<string, number>> = {
   EYES_CLOSED: 5000,
@@ -73,6 +100,7 @@ export const COOLDOWN_MS: Partial<Record<string, number>> = {
   PHONE_USE: 8000,
   NO_FACE: 10_000,
   CAMERA_BLOCKED: 30_000,
+  DEVICE_REMOVED: 30_000,
 };
 
 /** How often the slower checks run. The face landmarker runs on every processed frame. */

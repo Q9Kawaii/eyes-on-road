@@ -13,7 +13,8 @@ export type DetectionEventType =
   | 'CAMERA_BLOCKED'
   | 'LOW_LIGHT'
   | 'TAMPER_APP_HIDDEN'
-  | 'CAMERA_LOST';
+  | 'CAMERA_LOST'
+  | 'DEVICE_REMOVED';
 
 export interface DetectionEvent {
   id: string;

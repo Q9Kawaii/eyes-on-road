@@ -100,6 +100,7 @@ const EVENT_LABELS: Record<string, string> = {
   LOW_LIGHT: 'Low light',
   TAMPER_APP_HIDDEN: 'App in background',
   CAMERA_LOST: 'Camera lost',
+  DEVICE_REMOVED: 'Phone removed from stand',
 };
 
 export function eventLabel(type: string): string {

@@ -11,6 +11,7 @@ export const VOICE_MESSAGES: Partial<Record<DetectionEventType, string>> = {
   CAMERA_BLOCKED: 'The camera is covered',
   LOW_LIGHT: 'Low light. Detection may be less accurate',
   CAMERA_LOST: 'Camera connection lost',
+  DEVICE_REMOVED: 'Put the phone back in the stand',
   TAMPER_APP_HIDDEN: 'Return to the app to resume monitoring',
 };
 

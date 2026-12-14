@@ -64,6 +64,7 @@ export const EVENT_TYPES: readonly DetectionEventType[] = [
   'LOW_LIGHT',
   'TAMPER_APP_HIDDEN',
   'CAMERA_LOST',
+  'DEVICE_REMOVED',
 ];
 
 /** Alert settings a company's staff set for one driver. No row means the defaults apply. */
