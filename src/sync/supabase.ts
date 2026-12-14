@@ -1,0 +1,18 @@
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+
+const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+
+/** False when the build has no Supabase configuration: the app then runs in local-only mode. */
+export const syncConfigured: boolean = Boolean(url && anonKey);
+
+let client: SupabaseClient | null = null;
+
+/** Lazily created client using the public anon key; access control is enforced by row level security. */
+export function getSupabase(): SupabaseClient | null {
+  if (!syncConfigured || !url || !anonKey) return null;
+  client ??= createClient(url, anonKey, {
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+  });
+  return client;
+}
