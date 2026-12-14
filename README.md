@@ -11,13 +11,31 @@ EyesOnRoad is an assistive tool. It can miss warning signs and it can raise fals
 
 - Detection of closed eyes, microsleeps, rising fatigue (PERCLOS), yawning, head nodding, looking away, phone use, a missing face and a blocked camera.
 - Per-driver calibration, so thresholds are relative to the driver's own open-eye and head-pose baseline. Three sensitivity levels.
-- Escalating alerts: tone, spoken warning, vibration and a full-screen flash, with a latched alarm that needs acknowledgement.
+- Calm alerts: level 1 is a silent banner, level 2 adds a tone, a spoken warning and vibration, and level 3 is a siren with a large banner that never blocks the screen and stops by itself once the driver's eyes are open and face is forward.
 - Works offline after the first load. Models and WebAssembly files are served from the application itself.
 - Safeguards for real use: screen wake lock, camera recovery, adaptive frame rate, tamper events when the page is hidden.
 - Driver feedback: an alert can be reported as a false alarm, locally and on the dashboard.
 - Fleet dashboard for managers: KPIs, trends, event breakdown, driver table with a risk badge, trip timelines, invite codes and role management.
 - Live detection monitor (`#/live`) for demonstrations: a large camera preview with an overlay of eye contours, mouth, head direction and phone boxes, a status card per detector with live numbers, and a live event log. Nothing on it is saved or synchronised. The same panel can be shown during a trip.
 - Consent screen, local data export and deletion.
+
+## Detection rules
+
+Defaults at medium sensitivity. Low sensitivity multiplies durations by 1.4 and high by 0.7. The values live in `src/detection/config.ts`.
+
+| Event | Rule | Level |
+| --- | --- | --- |
+| EYES_CLOSED | Eyes below 75 percent of the open-eye baseline for 1.8 s | 2 |
+| MICROSLEEP | Eyes closed for 2.5 s | 3 |
+| FATIGUE | PERCLOS 0.20 (level 1) or 0.30 (level 2), judged after 60 s of data; or three yawns in ten minutes | 1 or 2 |
+| HEAD_NOD | Pitch 20 degrees from baseline for 1.5 s | 2 |
+| LOOK_AWAY | Yaw beyond 35 degrees, or gaze off the road, for 3.5 s (level 1) or 6 s (level 2) | 1 or 2 |
+| PHONE_USE | Phone seen for at least 2.5 s inside a 4 s window | 2 |
+| NO_FACE | No face for 5 s | 1 |
+| CAMERA_BLOCKED | Dark, uniform frame without a face for 3 s | 1 |
+| LOW_LIGHT | Low luminance for 5 s, once per trip | 1 |
+
+Alert rules: level 1 never makes a sound, speaks or vibrates. Voice starts at level 2 and is limited to once per minute per type. After an alert ends, the same type stays quiet for 30 s, and only one audible alert is allowed per 10 s, except for a microsleep. Level 3 is used only for a microsleep or for two level 2 drowsiness alerts within five minutes. A tap on the level 3 banner silences the siren for 30 s.
 
 ## How it works
 

@@ -19,18 +19,18 @@ To feed a recorded face instead of the test pattern, place a `.y4m` video in `te
 
 Open the home screen and choose Live detection monitor (or go to `#/live`). It runs the camera, the models and the detection engine exactly as a trip does, but saves nothing and sends nothing. If a calibration is stored it is used; otherwise a 10 second calibration runs first and applies to this screen only. Use Recalibrate when a different person sits in front of the camera.
 
-On a laptop or in landscape the preview is on the left and the detector cards on the right. On a portrait phone the preview is on top with two columns of cards below. The Sound switch (on by default) plays the alarm for level 2 and above events; a subtle flash shows for level 1 and above. The Overlay switch hides the drawing on the preview.
+On a laptop or in landscape the preview is on the left and the detector cards on the right. On a portrait phone the preview is on top with two columns of cards below. The Sound switch (on by default) plays the alarm for level 2 and above events; level 1 shows only a small silent hint. The same cooldowns apply as in a trip: after an alert ends, its type stays quiet for 30 s, and only one audible alert sounds per 10 s, except for a microsleep. The event log still records every detection. The Overlay switch hides the drawing on the preview.
 
 Suggested demonstration, one detector at a time:
 
 1. Blink normally. Each blink lights BLINK for at least 0.4 s, raises the blink count and shows as a dip below the dashed threshold in the 10 second graph. Eyes shows CLOSED for the same minimum time and the thin marker on the microsleep bars keeps the longest recent closure.
-2. Close the eyes for about 1.5 s, then 2.5 s. The microsleep bars fill toward 1.2 s and 2.0 s and the events appear in the log with level and duration.
+2. Close the eyes for about 2 s, then 3 s. The microsleep bars fill toward 1.8 s and 2.5 s and the events appear in the log with level and duration.
 3. Open the mouth wide for 2 s. The mouth outline turns amber, the yawn timer runs and a Yawn row is logged.
-4. Turn the head to the side for 3 s (Looking away) and nod forward (Head pose). The arrow on the preview follows the face direction.
-5. Hold a phone in view for 2 s. A red box with its score is drawn, and Phone use fills toward 1.5 s.
+4. Turn the head to the side for 4 s (Looking away; the second level appears after 6 s) and nod forward for 2 s (Head pose). The arrow on the preview follows the face direction.
+5. Hold a phone in view for 3 s. A red box with its score is drawn, and Phone use fills toward 2.5 s. The phone is checked about every 700 ms, so the box updates less often than the other overlays.
 6. Cover the lens (Camera quality, Face presence) and dim the room (Low light).
 
-Status lights are grey when idle, green when fine, amber while a condition builds and red once it triggers. Short conditions stay lit for at least 0.4 s. Values refresh about 15 times per second. The Performance card shows frame rate, processing time, quality profile and whether the GPU or CPU delegate is in use. The panel can also be shown during a trip with Show monitor on the drive screen.
+Status lights are grey when idle, green when fine, amber while a condition builds and red once it triggers. Short conditions stay lit for at least 0.4 s. Cards refresh about 9 times per second. The Performance card shows the frame rate, the time spent in the vision worker and on the main thread separately, dropped frames, the quality profile and whether the GPU or CPU delegate is in use. The panel can also be shown during a trip with Show monitor on the drive screen.
 
 ## Manual in-car checklist
 
@@ -40,11 +40,11 @@ Run with a second person driving or with the vehicle parked and running, never w
 2. Check every placement item turns to OK at the intended mounting position, in daylight and at dusk.
 3. Run Test alarm. Confirm the tone is audible over engine and road noise.
 4. Calibrate. Look ahead naturally for ten seconds.
-5. Close the eyes for two seconds. Expect a level 2 alert, then a microsleep alarm.
+5. Close the eyes for three seconds. Expect a level 2 alert at 1.8 s, then the siren and the top banner at 2.5 s. Open the eyes and face forward: the siren stops after 1.5 s. Tap the banner during a siren to silence it for 30 s.
 6. Yawn widely for two seconds. Expect a yawn event.
 7. Nod the head forward. Expect a head nod event.
-8. Look to the side for three seconds. Expect a look away event.
-9. Hold a phone in front of the camera for two seconds. Expect a phone use event.
+8. Look to the side for four seconds. Expect a silent look away hint.
+9. Hold a phone in front of the camera for three seconds. Expect a phone use event.
 10. Cover the lens. Expect a camera blocked event.
 11. Switch to another app for ten seconds, then return. Expect a tamper event and a resume prompt.
 12. Unplug a USB webcam. Expect reconnection attempts and an alarm after five seconds.
