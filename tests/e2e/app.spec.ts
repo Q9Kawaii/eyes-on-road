@@ -163,6 +163,7 @@ test('the live monitor renders a card for every detector', async ({ page }) => {
     'Looking away',
     'Phone use',
     'Face presence',
+    'Stand',
     'Camera quality',
     'Performance',
   ];
