@@ -24,6 +24,8 @@ export interface DetectionEvent {
   startedAt: string;
   durationMs: number;
   metrics: Record<string, number>;
+  /** Set by the driver when the alert was unwarranted. */
+  falseAlarm?: boolean;
 }
 
 /** Per-face measurements for a single frame. Angles are in degrees. */

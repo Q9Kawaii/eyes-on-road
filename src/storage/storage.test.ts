@@ -16,7 +16,7 @@ import {
   saveProfile,
   saveSettings,
 } from './settings';
-import { closeOpenTrips, countByType, listEventsForTrip, listOpenTrips, listTrips, saveEvent, saveTrip } from './trips';
+import { closeOpenTrips, countByType, listEventsForTrip, listOpenTrips, listTrips, saveEvent, saveTrip, setFalseAlarm } from './trips';
 
 function trip(id: string, startedAt: string, endedAt: string | null = null): TripRecord {
   return {
@@ -128,5 +128,18 @@ describe('export and delete', () => {
     await deleteAllLocalData();
     expect(await listTrips()).toEqual([]);
     expect(hasValidConsent(await loadProfile())).toBe(false);
+  });
+});
+
+describe('false alarm feedback', () => {
+  it('marks a stored event and keeps its other fields', async () => {
+    await saveEvent(event('e1', 't1', '2026-01-01T00:00:00.000Z'));
+    const updated = await setFalseAlarm('e1');
+    expect(updated).toMatchObject({ id: 'e1', type: 'YAWN', falseAlarm: true });
+    expect((await listEventsForTrip('t1'))[0]?.falseAlarm).toBe(true);
+  });
+
+  it('returns undefined for an unknown event', async () => {
+    expect(await setFalseAlarm('missing')).toBeUndefined();
   });
 });

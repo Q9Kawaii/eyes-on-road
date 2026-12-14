@@ -35,6 +35,21 @@ export async function listEventsForTrip(tripId: string): Promise<DetectionEvent[
   return events.sort((a, b) => a.startedAt.localeCompare(b.startedAt));
 }
 
+/** Marks a stored event as a false alarm. Returns the updated event, or undefined when it is not stored. */
+export async function setFalseAlarm(id: string, value = true): Promise<DetectionEvent | undefined> {
+  const db = await getDb();
+  const tx = db.transaction('events', 'readwrite');
+  const event = await tx.store.get(id);
+  if (!event) {
+    await tx.done;
+    return undefined;
+  }
+  const next = { ...event, falseAlarm: value };
+  await tx.store.put(next);
+  await tx.done;
+  return next;
+}
+
 export function countByType(events: readonly DetectionEvent[]): Record<string, number> {
   const counts: Record<string, number> = {};
   for (const event of events) {
