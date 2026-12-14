@@ -1,0 +1,17 @@
+{
+  "name": "eyes-on-road",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "On-device driver drowsiness and distraction monitor with a fleet dashboard.",
+  "license": "MIT",
+  "scripts": {
+    "predev": "node scripts/fetch-models.mjs",
+    "dev": "vite",
+    "prebuild": "node scripts/fetch-models.mjs",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  }
+}
