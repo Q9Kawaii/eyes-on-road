@@ -7,7 +7,7 @@ import { PreviewAnalyzer } from '../vision/previewAnalyzer';
 import { FAILURE_TEXT } from './calibrate';
 import { button, el } from './dom';
 import { MonitorView } from './monitor/view';
-import type { ScreenFactory } from './screen';
+import { appHeader, type ScreenFactory } from './screen';
 
 /** Live detection monitor: shows every detector working, and saves nothing. */
 export const liveScreen: ScreenFactory = (ctx) => {
@@ -210,6 +210,7 @@ export const liveScreen: ScreenFactory = (ctx) => {
   renderToggles();
 
   const element = el('main', { className: 'live' },
+    appHeader(),
     el('header', { className: 'live-head' },
       el('h1', { text: 'Live detection monitor', attrs: { tabindex: '-1' } }),
       status,
