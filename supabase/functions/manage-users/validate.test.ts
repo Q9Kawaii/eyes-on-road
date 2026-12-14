@@ -37,6 +37,8 @@ describe('parseRequest', () => {
     expect(parseRequest({ action: 'delete_member', userId: USER }).ok).toBe(false);
     expect(parseRequest({ action: 'remove_member', userId: USER })).toEqual({ ok: true, request: { action: 'remove_member', userId: USER } });
     expect(parseRequest({ action: 'remove_member', userId: 'x' }).ok).toBe(false);
+    expect(parseRequest({ action: 'reveal_driver_pin', userId: USER })).toEqual({ ok: true, request: { action: 'reveal_driver_pin', userId: USER } });
+    expect(parseRequest({ action: 'reveal_driver_pin', userId: 'x' }).ok).toBe(false);
     expect(parseRequest(null).ok).toBe(false);
     expect(parseRequest([]).ok).toBe(false);
   });

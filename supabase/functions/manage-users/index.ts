@@ -118,6 +118,12 @@ async function loadCompany(admin: SupabaseClient, companyId: string): Promise<{ 
   return data;
 }
 
+/** Keeps the PIN encrypted so staff can look it up later. A failure only loses that convenience. */
+async function storePin(ctx: Context, userId: string, pin: string): Promise<void> {
+  const stored = await ctx.admin.rpc('store_driver_pin', { target: userId, pin, actor: ctx.caller.id });
+  if (stored.error) console.error('manage-users pin store failed');
+}
+
 async function removeUser(admin: SupabaseClient, userId: string): Promise<void> {
   await admin.auth.admin.deleteUser(userId).catch(() => undefined);
 }
@@ -188,6 +194,7 @@ async function createDriver(ctx: Context, req: Extract<Request, { action: 'creat
     if (update.error.code === '23505') throw new HttpError(409, 'conflict', 'This Driver ID is already used in the company.');
     throw new HttpError(500, 'internal', 'The driver could not be set up.');
   }
+  await storePin(ctx, userId, req.pin);
   return { userId };
 }
 
@@ -200,7 +207,17 @@ async function resetDriverPin(ctx: Context, req: Extract<Request, { action: 'res
   // Sign the driver out everywhere so the old PIN's sessions end too (for example a lost phone).
   const revoke = await ctx.admin.rpc('revoke_user_sessions', { target: req.userId });
   if (revoke.error) console.error('manage-users session revoke failed');
+  await storePin(ctx, req.userId, req.pin);
   return { userId: req.userId };
+}
+
+async function revealDriverPin(ctx: Context, req: Extract<Request, { action: 'reveal_driver_pin' }>) {
+  const target = await loadProfile(ctx.admin, req.userId);
+  if (target.role !== 'driver' || !target.company_id) throw new HttpError(400, 'invalid', 'Only driver accounts have a PIN.');
+  if (!canManageDrivers(ctx.caller, target.company_id)) throw new HttpError(403, 'forbidden', 'You may not see this driver\'s PIN.');
+  const { data, error } = await ctx.admin.rpc('reveal_driver_pin', { target: req.userId, actor: ctx.caller.id });
+  if (error) throw new HttpError(500, 'internal', 'The PIN could not be read.');
+  return { userId: req.userId, pin: typeof data === 'string' ? data : null };
 }
 
 async function setActive(ctx: Context, req: Extract<Request, { action: 'set_active' }>) {
@@ -285,6 +302,9 @@ async function handle(req: Request_): Promise<Response> {
         break;
       case 'remove_member':
         result = await removeMember(ctx, request);
+        break;
+      case 'reveal_driver_pin':
+        result = await revealDriverPin(ctx, request);
         break;
     }
     return respond(200, result, origin);

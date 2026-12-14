@@ -8,7 +8,8 @@ export type Request =
   | { action: 'create_driver'; companyId: string | null; driverCode: string; fullName: string; pin: string }
   | { action: 'reset_driver_pin'; userId: string; pin: string }
   | { action: 'set_active'; userId: string; active: boolean }
-  | { action: 'remove_member'; userId: string };
+  | { action: 'remove_member'; userId: string }
+  | { action: 'reveal_driver_pin'; userId: string };
 
 export type Parsed = { ok: true; request: Request } | { ok: false; message: string };
 
@@ -102,6 +103,9 @@ export function parseRequest(body: unknown): Parsed {
     case 'remove_member':
       if (!isUuid(b.userId)) return { ok: false, message: 'userId is not valid.' };
       return { ok: true, request: { action: 'remove_member', userId: b.userId } };
+    case 'reveal_driver_pin':
+      if (!isUuid(b.userId)) return { ok: false, message: 'userId is not valid.' };
+      return { ok: true, request: { action: 'reveal_driver_pin', userId: b.userId } };
     default:
       return { ok: false, message: 'Unknown action.' };
   }

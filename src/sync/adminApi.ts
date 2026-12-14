@@ -8,7 +8,8 @@ export type AdminRequest =
   | { action: 'create_driver'; companyId?: string; driverCode: string; fullName: string; pin: string }
   | { action: 'reset_driver_pin'; userId: string; pin: string }
   | { action: 'set_active'; userId: string; active: boolean }
-  | { action: 'remove_member'; userId: string };
+  | { action: 'remove_member'; userId: string }
+  | { action: 'reveal_driver_pin'; userId: string };
 
 export interface CreatedUser {
   userId: string;
@@ -72,6 +73,12 @@ export class AdminApi {
 
   setActive(userId: string, active: boolean): Promise<ActiveResult> {
     return this.call<ActiveResult>({ action: 'set_active', userId, active });
+  }
+
+  /** The driver's stored PIN, or null when it was set before PINs were kept. Every lookup is recorded. */
+  async revealDriverPin(userId: string): Promise<string | null> {
+    const result = await this.call<{ userId: string; pin: string | null }>({ action: 'reveal_driver_pin', userId });
+    return result.pin;
   }
 
   removeMember(userId: string): Promise<{ userId: string }> {
