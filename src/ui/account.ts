@@ -1,20 +1,20 @@
+import { MAX_PIN_LENGTH } from '../sync/identity';
 import { syncConfigured } from '../sync/supabase';
 import { button, clear, el, field, input } from './dom';
 import { page, statusPills, type ScreenFactory } from './screen';
 
-type Mode = 'signin' | 'signup';
+type Ctx = Parameters<ScreenFactory>[0];
 
 export const accountScreen: ScreenFactory = (ctx) => {
   const body = el('div', { className: 'stack' });
   const pills = statusPills(ctx);
-  let mode: Mode = 'signin';
 
   const render = () => {
     clear(body);
     const { account } = ctx.store.state;
     if (!syncConfigured) body.append(localOnlyNotice(ctx));
     else if (account.signedIn) body.append(signedInView(ctx));
-    else body.append(authForm(mode, (next) => { mode = next; render(); }, ctx));
+    else body.append(driverSignInForm(ctx));
   };
   render();
   const unsubscribe = ctx.store.subscribe((state, previous) => {
@@ -31,7 +31,7 @@ export const accountScreen: ScreenFactory = (ctx) => {
   };
 };
 
-function localOnlyNotice(ctx: Parameters<ScreenFactory>[0]): HTMLElement {
+function localOnlyNotice(ctx: Ctx): HTMLElement {
   return el(
     'section',
     { className: 'card stack' },
@@ -40,91 +40,77 @@ function localOnlyNotice(ctx: Parameters<ScreenFactory>[0]): HTMLElement {
   );
 }
 
-function authForm(mode: Mode, setMode: (mode: Mode) => void, ctx: Parameters<ScreenFactory>[0]): HTMLElement {
-  const signUp = mode === 'signup';
+function driverSignInForm(ctx: Ctx): HTMLElement {
   const message = el('p', { className: 'error-text', attrs: { role: 'alert' } });
-  const name = input({ name: 'name', autocomplete: 'name', required: true, maxLength: 120 });
-  const email = input({ type: 'email', name: 'email', autocomplete: 'email', required: true });
-  const password = input({
-    type: 'password',
-    name: 'password',
-    autocomplete: signUp ? 'new-password' : 'current-password',
-    required: true,
-  });
-  const submit = el('button', {
-    className: 'button-primary button-large',
-    text: signUp ? 'Create account' : 'Sign in',
-    attrs: { type: 'submit' },
-  });
+  const company = input({ name: 'company', autocomplete: 'off', required: true, maxLength: 16 });
+  company.setAttribute('autocapitalize', 'characters');
+  company.setAttribute('autocorrect', 'off');
+  company.setAttribute('spellcheck', 'false');
+  const driverId = input({ name: 'driver-id', autocomplete: 'off', required: true, maxLength: 32 });
+  driverId.setAttribute('autocapitalize', 'off');
+  driverId.setAttribute('autocorrect', 'off');
+  driverId.setAttribute('spellcheck', 'false');
+  const pin = input({ type: 'password', name: 'pin', autocomplete: 'off', required: true, maxLength: MAX_PIN_LENGTH });
+  pin.setAttribute('inputmode', 'numeric');
+  pin.setAttribute('pattern', '[0-9]*');
+  const submit = el('button', { className: 'button-primary button-large', text: 'Sign in', attrs: { type: 'submit' } });
 
   const form = el(
     'form',
     { className: 'stack', attrs: { novalidate: '' } },
-    signUp ? field('Full name', name) : null,
-    field('Email', email),
-    field('Password', password, signUp ? 'At least 8 characters.' : undefined),
+    field('Company code', company, 'Given to you by your employer.'),
+    field('Driver ID', driverId),
+    field('PIN', pin, '6 to 12 digits.'),
     message,
     submit,
   );
+  // Keep only digits in the PIN field, also for pasted text.
+  pin.addEventListener('input', () => {
+    const digits = pin.value.replace(/\D/g, '');
+    if (digits !== pin.value) pin.value = digits;
+  });
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     message.textContent = '';
     submit.disabled = true;
-    const request = signUp
-      ? ctx.auth.signUp(email.value, password.value, name.value)
-      : ctx.auth.signIn(email.value, password.value);
-    void request.then((error) => {
+    void ctx.auth.driverSignIn(company.value, driverId.value, pin.value).then((error) => {
       submit.disabled = false;
       message.textContent = error ?? '';
+      if (error) pin.value = '';
     });
   });
 
   return el(
     'div',
     { className: 'stack' },
+    el('h2', { text: 'Driver sign in' }),
     el('p', {
-      text: 'Sign in to share trip summaries and alerts with your fleet manager. Video never leaves this device.',
+      text: 'Sign in with the company code, Driver ID and PIN from your employer to share trip summaries and alerts. Video never leaves this device.',
     }),
     form,
-    button(signUp ? 'I already have an account' : 'Create an account', () => setMode(signUp ? 'signin' : 'signup'), 'button-quiet'),
     button('Continue without an account', () => ctx.navigate({ name: 'home' }), 'button-quiet'),
   );
 }
 
-function signedInView(ctx: Parameters<ScreenFactory>[0]): HTMLElement {
+function signedInView(ctx: Ctx): HTMLElement {
   const { account } = ctx.store.state;
-  const view = el(
+  const status = !account.active
+    ? 'This account has been deactivated. Nothing is shared. Contact your employer.'
+    : account.companyId
+      ? 'Trip summaries and alerts are shared with your company managers.'
+      : 'This account is not part of a company, so nothing is shared. Ask your employer for a Driver ID and PIN.';
+  return el(
     'section',
     { className: 'card stack' },
     el('h2', { text: account.fullName || 'Signed in' }),
-    el('p', { text: account.email ?? '' }),
-    el('p', {
-      text: account.companyId
-        ? 'You belong to a company. Trip summaries and alerts are shared with its managers.'
-        : 'You have not joined a company yet, so nothing is shared. Enter the invite code from your fleet manager.',
-    }),
-  );
-  if (!account.companyId) view.append(joinForm(ctx));
-  view.append(
+    summaryRow('Company', account.companyName ?? 'None'),
+    account.driverCode ? summaryRow('Driver ID', account.driverCode) : account.email ? summaryRow('Email', account.email) : null,
+    el('p', { text: status }),
     button('Done', () => ctx.navigate({ name: 'home' }), 'button-primary'),
     button('Sign out', () => void ctx.signOut(), 'button-quiet'),
   );
-  return view;
 }
 
-function joinForm(ctx: Parameters<ScreenFactory>[0]): HTMLElement {
-  const code = input({ name: 'invite', autocomplete: 'off', required: true, maxLength: 32 });
-  const message = el('p', { className: 'error-text', attrs: { role: 'alert' } });
-  const submit = el('button', { className: 'button-primary', text: 'Join company', attrs: { type: 'submit' } });
-  const form = el('form', { className: 'stack' }, field('Invite code', code), message, submit);
-  form.addEventListener('submit', (event) => {
-    event.preventDefault();
-    message.textContent = '';
-    submit.disabled = true;
-    void ctx.auth.joinCompany(code.value).then((error) => {
-      submit.disabled = false;
-      message.textContent = error ?? '';
-    });
-  });
-  return form;
+function summaryRow(label: string, value: string): HTMLElement {
+  return el('p', {}, el('strong', { text: `${label}: ` }), value);
 }
