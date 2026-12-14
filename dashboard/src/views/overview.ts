@@ -12,12 +12,15 @@ export const overviewView: ViewFactory = (ctx) => {
   const fleet = canSeeFleet(ctx.access());
   const body = el('div');
   const title = fleet ? 'Fleet overview' : 'My driving';
-  const heading = pageHead(title);
+  const heading = el('div');
   const element = el('div', {}, heading, body);
+  const description = fleet
+    ? 'Safety across all drivers in your company for the selected range.'
+    : 'Your own trips and alerts for the selected range.';
 
   const render = (): void => {
     const days = ctx.range.get();
-    replace(heading, el('h1', { text: title, attrs: { tabindex: '-1' } }), el('div', { className: 'toolbar' }, rangePicker(days, (next) => {
+    replace(heading, pageHead(title, description, rangePicker(days, (next) => {
       ctx.range.set(next);
       render();
     })));

@@ -21,7 +21,7 @@ export const driversView: ViewFactory = (ctx) => {
 
   const render = (): void => {
     const days = ctx.range.get();
-    head.replaceChildren(pageHead('Drivers', rangePicker(days, (next) => {
+    head.replaceChildren(pageHead('Drivers', 'Risk, alerts and driving time for every driver, sorted by risk.', rangePicker(days, (next) => {
       ctx.range.set(next);
       render();
     })));

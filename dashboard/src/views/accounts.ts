@@ -4,7 +4,7 @@ import { button, el, field, formatDateTime, input } from '../../../src/ui/dom';
 import { displayName } from '../analytics/metrics';
 import { canSeeFleet, type DashContext, type ViewFactory } from '../context';
 import { canAddDrivers, canToggleActive } from '../permissions';
-import { loadInto, notice, pageHead } from '../ui/components';
+import { jumpToForm, loadInto, notice, pageHead } from '../ui/components';
 import { errorText } from '../ui/errors';
 import { copyableValue, credentialsPanel } from '../ui/secrets';
 import { sortableTable } from '../ui/table';
@@ -18,7 +18,7 @@ interface AccountsData {
 /** Driver accounts: Driver ID and PIN management for employers, managers and the owner. */
 export const accountsView: ViewFactory = (ctx) => {
   const body = el('div');
-  const element = el('div', {}, pageHead('Driver accounts'), body);
+  const element: HTMLElement = el('div', {}, pageHead('Driver accounts', 'Create driver sign-ins and manage Driver IDs and PINs.', canAddDrivers(ctx.access()) ? jumpToForm('Add driver', () => element) : null), body);
   if (!canSeeFleet(ctx.access())) {
     body.append(notice('Driver accounts need a manager role.', 'warn'));
     return { element };

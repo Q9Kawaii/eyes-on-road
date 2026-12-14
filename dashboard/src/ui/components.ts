@@ -1,12 +1,32 @@
 import { append, button, clear, el } from '../../../src/ui/dom';
+import { brandMark, icon } from '../../../src/ui/icons';
 import { riskLevel, type RiskLevel } from '../analytics/metrics';
 
+/** Skeleton placeholders shaped like a page of cards and a table, shown while data loads. */
 export function loadingState(label = 'Loading'): HTMLElement {
-  return el('div', { className: 'state', attrs: { role: 'status', 'aria-live': 'polite' } }, el('div', { className: 'spinner', attrs: { 'aria-hidden': 'true' } }), el('p', { text: label }));
+  const block = (className: string): HTMLElement => el('div', { className: `skeleton-block ${className}`, attrs: { 'aria-hidden': 'true' } });
+  return el(
+    'div',
+    { className: 'skeleton', attrs: { role: 'status', 'aria-live': 'polite', 'aria-busy': 'true' } },
+    el('span', { className: 'visually-hidden', text: label }),
+    el('div', { className: 'skeleton-kpis', attrs: { 'aria-hidden': 'true' } }, block('skeleton-kpi'), block('skeleton-kpi'), block('skeleton-kpi'), block('skeleton-kpi')),
+    block('skeleton-panel'),
+    el('div', { className: 'skeleton-lines', attrs: { 'aria-hidden': 'true' } }, block('skeleton-line'), block('skeleton-line'), block('skeleton-line skeleton-short')),
+  );
+}
+
+/** Centred spinner for the moments before any page content exists, such as signing in. */
+export function splash(label = 'Loading'): HTMLElement {
+  return el('div', { className: 'splash', attrs: { role: 'status', 'aria-live': 'polite' } }, el('div', { className: 'spinner', attrs: { 'aria-hidden': 'true' } }), el('p', { text: label }));
+}
+
+/** Product mark and name above the card on sign in and similar pages. */
+export function authBrand(): HTMLElement {
+  return el('p', { className: 'auth-brand' }, brandMark(), el('span', { text: 'EyesOnRoad' }));
 }
 
 export function emptyState(text: string): HTMLElement {
-  return el('div', { className: 'state' }, el('p', { text }));
+  return el('div', { className: 'state state-empty' }, icon('inbox', 'state-icon'), el('p', { text }));
 }
 
 export function errorState(message: string, retry?: () => void): HTMLElement {
@@ -34,8 +54,27 @@ export function riskBadge(score: number, level: RiskLevel = riskLevel(score)): H
   return el('span', { className: `badge badge-${level}`, text: `${level} (${score})`, attrs: { title: `Risk score ${score} of 100` } });
 }
 
-export function pageHead(title: string, ...actions: (Node | null)[]): HTMLElement {
-  return el('div', { className: 'page-head' }, el('h1', { text: title, attrs: { tabindex: '-1' } }), el('div', { className: 'toolbar' }, ...actions));
+/** Page title with a one line description on the left and the page actions on the right. */
+export function pageHead(title: string, description: string | null, ...actions: (Node | null)[]): HTMLElement {
+  return el(
+    'div',
+    { className: 'page-head' },
+    el('div', { className: 'page-title' }, el('h1', { text: title, attrs: { tabindex: '-1' } }), description ? el('p', { className: 'page-desc', text: description }) : null),
+    el('div', { className: 'toolbar' }, ...actions),
+  );
+}
+
+/** Primary page action that takes the user to the first form on the page. */
+export function jumpToForm(label: string, root: () => HTMLElement): HTMLElement {
+  return button(
+    label,
+    () => {
+      const form = root().querySelector('form');
+      form?.scrollIntoView({ block: 'center' });
+      form?.querySelector('input')?.focus();
+    },
+    'button-primary',
+  );
 }
 
 export function backLink(label: string, href: string): HTMLElement {

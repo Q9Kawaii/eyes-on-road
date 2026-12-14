@@ -2,7 +2,7 @@ import { validateCompanyName, validateEmail } from '../../../src/sync/auth';
 import { button, el, field, formatDateTime, input } from '../../../src/ui/dom';
 import type { CompanySummary } from '../data/api';
 import type { ViewFactory } from '../context';
-import { loadInto, notice, pageHead } from '../ui/components';
+import { jumpToForm, loadInto, notice, pageHead } from '../ui/components';
 import { errorText } from '../ui/errors';
 import { copyableValue, credentialsPanel } from '../ui/secrets';
 import { sortableTable } from '../ui/table';
@@ -10,7 +10,7 @@ import { sortableTable } from '../ui/table';
 /** Platform owner: companies, activation and employer accounts. */
 export const companiesView: ViewFactory = (ctx) => {
   const body = el('div');
-  const element = el('div', {}, pageHead('Companies'), body);
+  const element: HTMLElement = el('div', {}, pageHead('Companies', 'Create companies, share their codes and switch them on or off.', jumpToForm('New company', () => element)), body);
   if (ctx.access() !== 'superadmin') {
     body.append(notice('Only the platform owner can manage companies.', 'warn'));
     return { element };

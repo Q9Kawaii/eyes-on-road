@@ -4,7 +4,7 @@ import { button, el, field, formatDateTime, input } from '../../../src/ui/dom';
 import { displayName } from '../analytics/metrics';
 import { canSeeFleet, type DashContext, type ViewFactory } from '../context';
 import { assignableRoles, canToggleActive, creatableStaffRoles, roleLabel } from '../permissions';
-import { loadInto, notice, pageHead } from '../ui/components';
+import { jumpToForm, loadInto, notice, pageHead } from '../ui/components';
 import { errorText } from '../ui/errors';
 import { copyableValue, credentialsPanel } from '../ui/secrets';
 import { sortableTable } from '../ui/table';
@@ -101,7 +101,7 @@ function addStaffForm(ctx: DashContext, companyId: string, reload: () => void, t
 /** Staff of the company: employers and managers. Drivers are handled under Driver accounts. */
 export const teamView: ViewFactory = (ctx) => {
   const body = el('div');
-  const element = el('div', {}, pageHead('Team'), body);
+  const element: HTMLElement = el('div', {}, pageHead('Team', 'Employers and managers who can see this company.', ctx.access() === 'admin' || ctx.access() === 'superadmin' ? jumpToForm('Add team member', () => element) : null), body);
   if (!canSeeFleet(ctx.access())) {
     body.append(notice('Fleet views need a manager role.', 'warn'));
     return { element };

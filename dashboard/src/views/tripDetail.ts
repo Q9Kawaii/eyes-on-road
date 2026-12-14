@@ -9,7 +9,7 @@ import { timelineChart } from '../ui/timelineChart';
 /** One trip with its events on a time axis. */
 export const tripDetailView: ViewFactory = (ctx, route) => {
   const body = el('div');
-  const element = el('div', {}, backLink('Back to overview', hrefFor({ name: 'overview', param: null })), pageHead('Trip'), body);
+  const element = el('div', {}, backLink('Back to overview', hrefFor({ name: 'overview', param: null })), pageHead('Trip', 'Every event on this trip, on a time axis.'), body);
 
   loadInto(
     body,

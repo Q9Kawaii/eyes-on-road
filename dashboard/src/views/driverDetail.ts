@@ -24,7 +24,7 @@ export const driverDetailView: ViewFactory = (ctx, route) => {
 
   const render = (): void => {
     const days = ctx.range.get();
-    head.replaceChildren(pageHead('Driver', rangePicker(days, (next) => {
+    head.replaceChildren(pageHead('Driver', null, rangePicker(days, (next) => {
       ctx.range.set(next);
       render();
     })));
@@ -35,7 +35,7 @@ export const driverDetailView: ViewFactory = (ctx, route) => {
       if (!member && trips.length === 0) return [notice('This driver was not found in your company.', 'warn')];
       const name = member ? displayName(member) : 'Former member';
       const stats = statsFor(driverId, name, trips, events);
-      head.replaceChildren(pageHead(name, riskBadge(stats.risk, stats.level), rangePicker(days, (next) => {
+      head.replaceChildren(pageHead(name, `Driver activity for the last ${days} days.`, riskBadge(stats.risk, stats.level), rangePicker(days, (next) => {
         ctx.range.set(next);
         render();
       })));
