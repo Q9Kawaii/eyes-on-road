@@ -107,7 +107,7 @@ function signedInView(ctx: Parameters<ScreenFactory>[0]): HTMLElement {
   if (!account.companyId) view.append(joinForm(ctx));
   view.append(
     button('Done', () => ctx.navigate({ name: 'home' }), 'button-primary'),
-    button('Sign out', () => void ctx.auth.signOut(), 'button-quiet'),
+    button('Sign out', () => void ctx.signOut(), 'button-quiet'),
   );
   return view;
 }

@@ -1,0 +1,97 @@
+import { listCameras } from '../camera/devices';
+import type { Sensitivity } from '../detection/types';
+import { deleteAllLocalData, downloadLocalData } from '../storage/dataExport';
+import { button, clear, el, field } from './dom';
+import { page, type ScreenFactory } from './screen';
+
+const SENSITIVITY_OPTIONS: readonly { value: Sensitivity; label: string }[] = [
+  { value: 'low', label: 'Low: fewer alerts, later warnings' },
+  { value: 'medium', label: 'Medium: recommended' },
+  { value: 'high', label: 'High: earlier warnings, more alerts' },
+];
+
+export const settingsScreen: ScreenFactory = (ctx) => {
+  const { settings, account } = ctx.store.state;
+  const status = el('p', { className: 'field-hint', attrs: { role: 'status' } });
+
+  const sensitivity = el('select', {}, ...SENSITIVITY_OPTIONS.map((o) => el('option', { text: o.label, attrs: { value: o.value } })));
+  sensitivity.value = settings.sensitivity;
+  sensitivity.addEventListener('change', () => void ctx.updateSettings({ sensitivity: sensitivity.value as Sensitivity }));
+
+  const voice = el('input', { attrs: { type: 'checkbox' } });
+  voice.checked = settings.voiceEnabled;
+  voice.addEventListener('change', () => void ctx.updateSettings({ voiceEnabled: voice.checked }));
+
+  const volume = el('input', { attrs: { type: 'range', min: '0.1', max: '1', step: '0.05', 'aria-label': 'Alarm volume' } });
+  volume.value = String(settings.volume);
+  volume.addEventListener('change', () => void ctx.updateSettings({ volume: Number(volume.value) }));
+
+  const vibration = el('input', { attrs: { type: 'checkbox' } });
+  vibration.checked = settings.vibrationEnabled;
+  vibration.disabled = !ctx.haptics.supported;
+  vibration.addEventListener('change', () => void ctx.updateSettings({ vibrationEnabled: vibration.checked }));
+
+  const camera = el('select', { attrs: { 'aria-label': 'Camera' } }, el('option', { text: 'Default camera', attrs: { value: '' } }));
+  void listCameras().then((devices) => {
+    for (const device of devices) camera.append(el('option', { text: device.label, attrs: { value: device.deviceId } }));
+    camera.value = settings.cameraDeviceId ?? '';
+  });
+  camera.addEventListener('change', () => void ctx.updateSettings({ cameraDeviceId: camera.value || null }));
+
+  const test = button('Test alarm', () => {
+    ctx.alarm.setVolume(Number(volume.value));
+    void ctx.alarm.testTone().then((ok) => {
+      status.textContent = ok ? 'Test tone played.' : 'Audio could not be started. Check the volume and silent mode.';
+    });
+  }, 'button-secondary');
+
+  const confirmArea = el('div', { className: 'stack' });
+  const showDeleteConfirm = () => {
+    clear(confirmArea);
+    confirmArea.append(
+      el('p', { className: 'notice notice-warn', text: 'This removes all trips, events, settings and your consent from this device. It cannot be undone. Data already sent to a company is not affected.' }),
+      button('Delete everything', () => {
+        void deleteAllLocalData().then(async () => {
+          await ctx.reload();
+          ctx.navigate({ name: 'consent' });
+        });
+      }, 'button-danger'),
+      button('Cancel', () => clear(confirmArea), 'button-quiet'),
+    );
+  };
+
+  const element = page(
+    'Settings',
+    el('section', { className: 'card stack' },
+      el('h2', { text: 'Alerts' }),
+      field('Sensitivity', sensitivity),
+      el('label', { className: 'check-row' }, voice, el('span', { text: 'Spoken warnings' })),
+      el('label', { className: 'check-row' }, vibration, el('span', { text: ctx.haptics.supported ? 'Vibration' : 'Vibration (not supported on this device)' })),
+      field('Alarm volume', volume),
+      test,
+      status,
+    ),
+    el('section', { className: 'card stack' },
+      el('h2', { text: 'Camera' }),
+      field('Camera', camera),
+      button('Recalibrate', () => {
+        void ctx.resetBaseline().then(() => ctx.navigate({ name: 'setup' }));
+      }),
+    ),
+    el('section', { className: 'card stack' },
+      el('h2', { text: 'Your data' }),
+      button('Export data (JSON)', () => void downloadLocalData()),
+      button('Delete all local data', showDeleteConfirm, 'button-quiet'),
+      confirmArea,
+    ),
+    el('section', { className: 'card stack' },
+      el('h2', { text: 'Account' }),
+      el('p', { text: account.signedIn ? (account.email ?? 'Signed in') : 'Not signed in.' }),
+      account.signedIn
+        ? button('Sign out', () => void ctx.signOut().then(() => ctx.navigate({ name: 'home' })))
+        : button('Sign in or join a company', () => ctx.navigate({ name: 'account' })),
+    ),
+    button('Back', () => ctx.navigate({ name: 'home' }), 'button-primary'),
+  );
+  return { element };
+};

@@ -3,7 +3,7 @@ import { Flash } from '../alerts/flash';
 import { Haptics } from '../alerts/haptics';
 import { Voice } from '../alerts/voice';
 import { createOutboxStorage } from '../storage/outboxStore';
-import { loadBaseline, loadProfile, loadSettings, saveBaseline, saveProfile, saveSettings } from '../storage/settings';
+import { clearBaseline, loadBaseline, loadProfile, loadSettings, saveBaseline, saveProfile, saveSettings } from '../storage/settings';
 import type { AppSettings, LocalProfile } from '../storage/db';
 import { AuthService } from '../sync/auth';
 import { Outbox } from '../sync/outbox';
@@ -31,6 +31,10 @@ export interface AppContext {
   updateSettings(patch: Partial<AppSettings>): Promise<void>;
   updateProfile(patch: Partial<LocalProfile>): Promise<void>;
   storeBaseline(baseline: Baseline): Promise<void>;
+  /** Forgets the calibration so the next trip recalibrates. */
+  resetBaseline(): Promise<void>;
+  /** Signs out and discards rows still waiting to be sent. */
+  signOut(): Promise<void>;
   /** Re-reads everything from IndexedDB, for example after local data was deleted. */
   reload(): Promise<void>;
   /** True when finished trips should be queued for synchronisation. */
@@ -55,8 +59,13 @@ export function createContext(router: Router): AppContext {
       })
     : null;
 
+  let knownUser: string | null = null;
   auth.on('change', (account) => {
     store.set({ account });
+    // Rows are attributed to whoever is signed in when they are sent, so a queue
+    // must never be handed to a different account.
+    if (account.userId !== null && knownUser !== null && account.userId !== knownUser) void outbox?.clear();
+    if (account.userId !== null) knownUser = account.userId;
     void outbox?.flush();
   });
   window.addEventListener('online', () => {
@@ -85,6 +94,14 @@ export function createContext(router: Router): AppContext {
     async storeBaseline(baseline) {
       await saveBaseline(baseline);
       store.set({ baseline: await loadBaseline() });
+    },
+    async signOut() {
+      await outbox?.clear();
+      await auth.signOut();
+    },
+    async resetBaseline() {
+      await clearBaseline();
+      store.set({ baseline: null });
     },
     async reload() {
       const [settings, profile, baseline] = await Promise.all([loadSettings(), loadProfile(), loadBaseline()]);

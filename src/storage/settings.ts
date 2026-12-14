@@ -35,6 +35,10 @@ export async function saveBaseline(baseline: Baseline, now: Date = new Date()): 
   await (await getDb()).put('settings', value, 'baseline');
 }
 
+export async function clearBaseline(): Promise<void> {
+  await (await getDb()).delete('settings', 'baseline');
+}
+
 export async function loadProfile(): Promise<LocalProfile> {
   return (await (await getDb()).get('profile', 'local')) ?? EMPTY_PROFILE;
 }
