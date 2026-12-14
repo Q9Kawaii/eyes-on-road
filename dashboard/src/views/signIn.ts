@@ -10,6 +10,24 @@ export function dashboardUrl(): string {
   return `${location.origin}/dashboard/`;
 }
 
+let googleCheck: Promise<boolean> | null = null;
+
+/**
+ * Whether the Google provider is switched on for the project. The public auth
+ * settings endpoint says so; the button stays hidden until it is confirmed, so a
+ * visitor never lands on the provider's "not enabled" error page.
+ */
+export function googleSignInEnabled(): Promise<boolean> {
+  const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+  const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+  if (!url || !key) return Promise.resolve(false);
+  googleCheck ??= fetch(`${url}/auth/v1/settings`, { headers: { apikey: key } })
+    .then((response) => (response.ok ? (response.json() as Promise<{ external?: { google?: boolean } }>) : null))
+    .then((settings) => settings?.external?.google === true)
+    .catch(() => false);
+  return googleCheck;
+}
+
 /**
  * Email and password sign in, Google, a one-time email link and password recovery.
  * There is no public sign up: accounts are created by an administrator.
@@ -18,6 +36,7 @@ export function signInView(auth: AuthService, unavailable: boolean, initialError
   const card = el('section', { className: 'auth-card' });
   const message = el('div', { attrs: { 'aria-live': 'polite' } });
   let mode: Mode = 'password';
+  let googleAvailable = false;
   if (initialError) message.append(notice(initialError, 'error'));
 
   const setMode = (next: Mode): void => {
@@ -87,8 +106,8 @@ export function signInView(auth: AuthService, unavailable: boolean, initialError
       el('h1', { text: 'EyesOnRoad Fleet Dashboard' }),
       el('p', { className: 'auth-lead', text: mode === 'forgot' ? 'Enter your email and we will send a link to set a new password.' : 'Sign in to review driver safety for your company.' }),
       unavailable ? notice('The dashboard is not connected to a backend in this build.', 'warn') : null,
-      mode === 'forgot' ? null : google,
-      mode === 'forgot' ? null : el('p', { className: 'auth-divider', text: 'or use your email' }),
+      mode === 'forgot' || !googleAvailable ? null : google,
+      mode === 'forgot' || !googleAvailable ? null : el('p', { className: 'auth-divider', text: 'or use your email' }),
       form,
       message,
       mode === 'forgot'
@@ -105,5 +124,12 @@ export function signInView(auth: AuthService, unavailable: boolean, initialError
     );
   };
   draw();
+  void googleSignInEnabled().then((enabled) => {
+    if (!enabled) return;
+    googleAvailable = true;
+    // Redraw only while nothing has been typed, so the check never clears a form.
+    const typed = [...card.querySelectorAll('input')].some((field) => field.value !== '');
+    if (!typed && mode !== 'forgot' && card.querySelector('form')) draw();
+  });
   return el('main', { className: 'auth' }, el('div', { className: 'auth-stack' }, authBrand(), card));
 }
