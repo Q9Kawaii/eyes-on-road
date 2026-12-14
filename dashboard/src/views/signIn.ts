@@ -1,6 +1,7 @@
 import type { AuthService } from '../../../src/sync/auth';
 import { button, el, field, input, replace } from '../../../src/ui/dom';
-import { notice } from '../ui/components';
+import { googleMark } from '../../../src/ui/icons';
+import { authBrand, notice } from '../ui/components';
 
 type Mode = 'password' | 'link' | 'forgot';
 
@@ -72,34 +73,37 @@ export function signInView(auth: AuthService, unavailable: boolean, initialError
       });
     });
 
-    const google = button('Continue with Google', () => {
+    // White button, grey border and the multicolour G, as in Google's sign-in branding guidelines.
+    const google = el('button', { className: 'google-button', attrs: { type: 'button' } }, googleMark(), el('span', { text: 'Continue with Google' }));
+    google.addEventListener('click', () => {
       message.replaceChildren();
       void auth.signInWithGoogle(dashboardUrl()).then((error) => {
         if (error) message.replaceChildren(notice(error, 'error'));
       });
-    }, 'button-secondary');
+    });
 
     replace(
       card,
       el('h1', { text: 'EyesOnRoad Fleet Dashboard' }),
-      el('p', { text: mode === 'forgot' ? 'Enter your email and we will send a link to set a new password.' : 'Sign in to review driver safety for your company.' }),
+      el('p', { className: 'auth-lead', text: mode === 'forgot' ? 'Enter your email and we will send a link to set a new password.' : 'Sign in to review driver safety for your company.' }),
       unavailable ? notice('The dashboard is not connected to a backend in this build.', 'warn') : null,
+      mode === 'forgot' ? null : google,
+      mode === 'forgot' ? null : el('p', { className: 'auth-divider', text: 'or use your email' }),
       form,
       message,
       mode === 'forgot'
         ? el('p', { className: 'fine-print' }, button('Back to sign in', () => setMode('password'), 'link-button'))
         : el(
             'div',
-            { className: 'form' },
-            google,
+            { className: 'auth-links' },
             mode === 'password'
-              ? button('Email me a sign-in link', () => setMode('link'), 'button-secondary')
-              : button('Use a password instead', () => setMode('password'), 'button-secondary'),
-            el('p', { className: 'fine-print' }, button('Forgot password?', () => setMode('forgot'), 'link-button')),
+              ? button('Email me a sign-in link', () => setMode('link'), 'button-quiet')
+              : button('Use a password instead', () => setMode('password'), 'button-quiet'),
+            button('Forgot password?', () => setMode('forgot'), 'link-button'),
           ),
-      el('p', { className: 'fine-print', text: 'Accounts are created by your administrator. Drivers sign in on the driver app with their Driver ID and PIN.' }),
+      el('p', { className: 'fine-print auth-note', text: 'Accounts are created by your administrator. Drivers sign in on the driver app with their Driver ID and PIN.' }),
     );
   };
   draw();
-  return el('main', { className: 'auth' }, card);
+  return el('main', { className: 'auth' }, el('div', { className: 'auth-stack' }, authBrand(), card));
 }

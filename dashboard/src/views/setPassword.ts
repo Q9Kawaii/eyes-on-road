@@ -1,6 +1,6 @@
 import type { AuthService } from '../../../src/sync/auth';
 import { el, field, input } from '../../../src/ui/dom';
-import { notice } from '../ui/components';
+import { authBrand, notice } from '../ui/components';
 
 /** Shown after a password recovery link is opened. */
 export function setPasswordView(auth: AuthService): HTMLElement {
@@ -31,6 +31,6 @@ export function setPasswordView(auth: AuthService): HTMLElement {
   return el(
     'main',
     { className: 'auth' },
-    el('section', { className: 'auth-card' }, el('h1', { text: 'Set a new password' }), el('p', { text: `Choose a new password for ${auth.state.email ?? 'your account'}.` }), form, message),
+    el('div', { className: 'auth-stack' }, authBrand(), el('section', { className: 'auth-card' }, el('h1', { text: 'Set a new password' }), el('p', { text: `Choose a new password for ${auth.state.email ?? 'your account'}.` }), form, message)),
   );
 }

@@ -1,5 +1,6 @@
 import type { AuthService } from '../../../src/sync/auth';
 import { button, el } from '../../../src/ui/dom';
+import { authBrand } from '../ui/components';
 
 /** Shown to a signed-in person who has no company, or whose account was deactivated. */
 export function noAccessView(auth: AuthService, reason: 'none' | 'inactive'): HTMLElement {
@@ -10,13 +11,13 @@ export function noAccessView(auth: AuthService, reason: 'none' | 'inactive'): HT
   return el(
     'main',
     { className: 'auth' },
-    el(
+    el('div', { className: 'auth-stack' }, authBrand(), el(
       'section',
       { className: 'auth-card' },
       el('h1', { text: reason === 'inactive' ? 'Account deactivated' : 'No access yet' }),
       el('p', { text, attrs: { role: 'status' } }),
       auth.state.email ? el('p', { className: 'fine-print', text: `Signed in as ${auth.state.email}.` }) : null,
       button('Sign out', () => void auth.signOut(), 'button-secondary'),
-    ),
+    )),
   );
 }
