@@ -134,6 +134,10 @@ async function createStaff(ctx: Context, req: Extract<Request, { action: 'create
   let created = false;
   if (existing.data) {
     if (existing.data.company_id) throw new HttpError(409, 'conflict', 'This email already belongs to a company.');
+    // Platform owner accounts are never attached to a company by anyone else.
+    const owner = await ctx.admin.from('platform_admins').select('email').ilike('email', req.email).limit(1);
+    if (owner.error) throw new HttpError(500, 'internal', 'The account could not be checked.');
+    if ((owner.data ?? []).length > 0 && !ctx.caller.superadmin) throw new HttpError(403, 'forbidden', 'This account cannot be added to a company.');
     userId = existing.data.id;
   } else {
     const password = req.password ?? generateTemporaryPassword(randomInt);
