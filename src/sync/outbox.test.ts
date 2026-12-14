@@ -6,6 +6,8 @@ import {
   BACKOFF_BASE_MS,
   BACKOFF_MAX_MS,
   classify,
+  EVENT_NOT_FOUND,
+  MAX_FEEDBACK_ATTEMPTS,
   Outbox,
   type OutboxStorage,
   type RemoteError,
@@ -63,6 +65,8 @@ class FakeSink implements RemoteSink {
   eventCalls: EventRow[] = [];
   tripError: RemoteError | null = null;
   eventError: RemoteError | null = null;
+  feedbackError: RemoteError | null = null;
+  feedbackCalls: string[] = [];
   order: string[] = [];
   async upsertTrip(row: TripRow) {
     this.order.push(`trip:${row.id}`);
@@ -73,6 +77,11 @@ class FakeSink implements RemoteSink {
     this.order.push(`event:${row.id}`);
     this.eventCalls.push(row);
     return this.eventError;
+  }
+  async markFalseAlarm(eventId: string) {
+    this.order.push(`feedback:${eventId}`);
+    this.feedbackCalls.push(eventId);
+    return this.feedbackError;
   }
 }
 
@@ -254,6 +263,82 @@ describe('Outbox', () => {
     await outbox.flush();
     expect(sink.order).toEqual([]);
     expect(await outbox.pendingCount()).toBe(0);
+  });
+
+  describe('false alarm feedback', () => {
+    function flagged(id: string, tripId: string): DetectionEvent {
+      return { ...eventRecord(id, tripId), falseAlarm: true };
+    }
+
+    it('sends the update after the trip and event rows', async () => {
+      const { storage, sink, outbox, state } = setup({ context: null });
+      storage.trips.set('t1', tripRecord('t1'));
+      storage.events.set('e1', flagged('e1', 't1'));
+      await outbox.enqueueFalseAlarm('e1', 't1');
+      state.now += 1;
+      await outbox.enqueueEvent(flagged('e1', 't1'));
+      state.now += 1;
+      await outbox.enqueueTrip('t1');
+      state.context = CONTEXT;
+      const result = await outbox.flush();
+      expect(sink.order).toEqual(['trip:t1', 'event:e1', 'feedback:e1']);
+      expect(result).toMatchObject({ sent: 3, pending: 0 });
+    });
+
+    it('holds the update while the event row is still queued', async () => {
+      const { storage, sink, outbox } = setup();
+      storage.trips.set('t1', tripRecord('t1'));
+      storage.events.set('e1', flagged('e1', 't1'));
+      sink.eventError = { code: '42501', message: 'row-level security' };
+      await outbox.enqueueTrip('t1');
+      await outbox.enqueueEvent(flagged('e1', 't1'));
+      await outbox.enqueueFalseAlarm('e1', 't1');
+      await outbox.flush();
+      expect(sink.feedbackCalls).toEqual([]);
+      expect(storage.items.has('feedback:e1')).toBe(true);
+    });
+
+    it('sends the update on its own for an event that was already synchronised', async () => {
+      const { storage, sink, outbox } = setup();
+      storage.events.set('e1', flagged('e1', 't1'));
+      await outbox.enqueueFalseAlarm('e1', 't1');
+      expect(await outbox.flush()).toMatchObject({ sent: 1, pending: 0 });
+      expect(sink.feedbackCalls).toEqual(['e1']);
+    });
+
+    it('skips the update when the local event is no longer flagged', async () => {
+      const { storage, sink, outbox } = setup();
+      storage.events.set('e1', eventRecord('e1', 't1'));
+      await outbox.enqueueFalseAlarm('e1', 't1');
+      expect(await outbox.flush()).toMatchObject({ pending: 0 });
+      expect(sink.feedbackCalls).toEqual([]);
+    });
+
+    it('retries while the server does not have the event, then gives up', async () => {
+      const { storage, sink, outbox, state } = setup();
+      storage.events.set('e1', flagged('e1', 't1'));
+      sink.feedbackError = { code: EVENT_NOT_FOUND, message: 'not found' };
+      await outbox.enqueueFalseAlarm('e1', 't1');
+      for (let attempt = 1; attempt < MAX_FEEDBACK_ATTEMPTS; attempt += 1) {
+        await outbox.flush();
+        expect(storage.items.has('feedback:e1')).toBe(true);
+        state.now += BACKOFF_MAX_MS;
+      }
+      await outbox.flush();
+      expect(storage.items.has('feedback:e1')).toBe(false);
+      expect(sink.feedbackCalls).toHaveLength(MAX_FEEDBACK_ATTEMPTS);
+    });
+
+    it('keeps the update after a network failure and sends it later', async () => {
+      const { storage, sink, outbox, state } = setup();
+      storage.events.set('e1', flagged('e1', 't1'));
+      sink.feedbackError = { message: 'Failed to fetch' };
+      await outbox.enqueueFalseAlarm('e1', 't1');
+      expect(await outbox.flush()).toMatchObject({ failed: 1, pending: 1 });
+      sink.feedbackError = null;
+      state.now += BACKOFF_MAX_MS;
+      expect(await outbox.flush()).toMatchObject({ sent: 1, pending: 0 });
+    });
   });
 
   it('never includes image data in any row', async () => {
