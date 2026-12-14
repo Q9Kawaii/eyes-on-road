@@ -32,12 +32,26 @@ const SCREENS: Record<RouteName, ScreenFactory> = {
   settings: settingsScreen,
 };
 
+const UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1000;
+
 const CAMERA_ROUTES: ReadonlySet<RouteName> = new Set(['setup', 'calibrate', 'drive', 'live']);
 
 function start(root: HTMLElement): void {
   const router = new Router(createWindowTarget());
   const ctx = createContext(router);
   let current: Screen | null = null;
+  let currentRoute: RouteName | null = null;
+  let updatePending = false;
+  let applyUpdate: ((reload?: boolean) => Promise<void>) | null = null;
+
+  // A new version is applied only away from camera screens, so an update never
+  // reloads the page in the middle of a trip or a live demonstration.
+  const applyUpdateIfSafe = () => {
+    if (!updatePending || !applyUpdate) return;
+    if (currentRoute !== null && CAMERA_ROUTES.has(currentRoute)) return;
+    updatePending = false;
+    void applyUpdate(true);
+  };
 
   const show = (route: Route) => {
     const redirect = redirectFor(route, {
@@ -51,13 +65,29 @@ function start(root: HTMLElement): void {
     }
     current?.dispose?.();
     if (!CAMERA_ROUTES.has(route.name) && ctx.runtime.camera.state !== 'idle') ctx.runtime.stopCamera();
+    currentRoute = route.name;
+    applyUpdateIfSafe();
     current = SCREENS[route.name](ctx, route);
     root.replaceChildren(current.element);
     current.element.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });
     window.scrollTo(0, 0);
   };
 
-  registerSW({ onOfflineReady: () => ctx.store.set({ offlineReady: true }) });
+  applyUpdate = registerSW({
+    onOfflineReady: () => ctx.store.set({ offlineReady: true }),
+    onNeedRefresh: () => {
+      updatePending = true;
+      applyUpdateIfSafe();
+    },
+    onRegisteredSW: (_url, registration) => {
+      if (!registration) return;
+      const check = () => void registration.update().catch(() => undefined);
+      setInterval(check, UPDATE_CHECK_INTERVAL_MS);
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') check();
+      });
+    },
+  });
 
   root.textContent = 'Loading';
   void initialise(ctx).then(() => router.start(show));
