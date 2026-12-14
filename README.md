@@ -2,8 +2,8 @@
 
 EyesOnRoad is a driver drowsiness and distraction monitor. It runs in the browser as an installable web application on a phone in a dashboard stand, or on any computer, Raspberry Pi or head unit with a USB webcam. All video analysis happens on the device. Only alert events and trip summary figures are synchronised to an optional fleet dashboard.
 
-Live application: https://eyes-on-road-yash-dingars-projects.vercel.app
-Fleet dashboard: https://eyes-on-road-yash-dingars-projects.vercel.app/dashboard
+Live application: https://eyes-on-road.vercel.app
+Fleet dashboard: https://eyes-on-road.vercel.app/dashboard
 
 EyesOnRoad is an assistive tool. It can miss warning signs and it can raise false alarms. It does not replace the attention or judgement of the driver.
 
