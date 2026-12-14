@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Request } from '@playwright/test';
 import { chromiumInstalled } from './browser';
+import { signInAndConsent } from './helpers';
 
 test.skip(!chromiumInstalled(), 'Chromium is not installed. Run: npx playwright install chromium');
 
@@ -54,10 +55,8 @@ test('the vision models run in a worker under the production content security po
     });
   });
 
-  await page.goto('/');
-  await page.getByLabel(/I have read this and agree/).check();
-  await page.getByRole('button', { name: 'Accept and continue' }).click();
-  await page.getByRole('button', { name: 'Live detection monitor' }).click();
+  await signInAndConsent(page);
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Live detection' }).click();
 
   // The models are loaded before the monitor offers calibration.
   const begin = page.getByRole('button', { name: 'Begin 10 s calibration' });
