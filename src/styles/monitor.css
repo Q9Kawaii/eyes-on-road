@@ -1,0 +1,504 @@
+/* Live detection monitor. Tokens come from tokens.css. */
+
+.live {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 100%;
+  max-width: 110rem;
+  margin: 0 auto;
+  padding: var(--space-4);
+}
+
+.live h1 {
+  margin: 0;
+}
+
+.live h1:focus {
+  outline: none;
+}
+
+.live-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+}
+
+.mon-status-line {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+/* Layout: preview on top and cards below on a portrait phone, side by side otherwise. */
+
+.mon-layout {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas:
+    'stage'
+    'cards'
+    'log';
+}
+
+.mon-stage {
+  grid-area: stage;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.mon-grid {
+  grid-area: cards;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.mon-log {
+  grid-area: log;
+  min-width: 0;
+}
+
+@media (min-width: 900px), (orientation: landscape) and (min-width: 640px) {
+  .mon-layout {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    grid-template-rows: auto 1fr;
+    grid-template-areas:
+      'stage cards'
+      'log cards';
+    align-items: start;
+  }
+
+  .mon-stage {
+    position: sticky;
+    top: var(--space-3);
+  }
+
+  .mon-grid {
+    grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  }
+}
+
+/* Preview and overlay */
+
+.mon-preview {
+  position: relative;
+  width: 100%;
+  max-height: 72dvh;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: #000;
+}
+
+.mon-preview .camera-video {
+  position: absolute;
+  inset: 0;
+}
+
+.mon-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.mon-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  gap: var(--space-2);
+}
+
+.mon-controls button {
+  min-height: 48px;
+  padding: 0 var(--space-3);
+}
+
+.mon-controls button[aria-pressed='true'] {
+  border-color: var(--color-accent);
+}
+
+.mon-calibrate {
+  max-width: 44rem;
+}
+
+/* Detector cards */
+
+.mon-card {
+  --light-color: #5b6673;
+  min-width: 0;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-left: 8px solid var(--light-color);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.mon-card[data-wide='true'] {
+  grid-column: span 2;
+}
+
+.mon-card[data-light='ok'] {
+  --light-color: var(--color-accent);
+}
+
+.mon-card[data-light='building'] {
+  --light-color: var(--color-warn);
+  background: color-mix(in srgb, var(--color-warn) 9%, var(--color-surface));
+}
+
+.mon-card[data-light='triggered'] {
+  --light-color: var(--color-danger);
+  background: color-mix(in srgb, var(--color-danger) 16%, var(--color-surface));
+}
+
+.mon-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.mon-light {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--light-color);
+}
+
+.mon-card:not([data-light='idle']) .mon-light {
+  box-shadow: 0 0 12px var(--light-color);
+}
+
+.mon-title {
+  flex: 1;
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 700;
+}
+
+.mon-status {
+  color: var(--light-color);
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.mon-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.mon-big {
+  font-size: clamp(1.75rem, 3vw, 2.75rem);
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.mon-huge {
+  font-size: clamp(4rem, 8vw, 7rem);
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.mon-unit {
+  color: var(--color-text-muted);
+  font-size: var(--text-lg);
+}
+
+.mon-hero {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+
+.mon-value {
+  font-size: var(--text-md);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.mon-label {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+[data-tone='ok'].mon-big,
+[data-tone='ok'].mon-huge {
+  color: var(--color-accent);
+}
+
+[data-tone='warn'].mon-big,
+[data-tone='warn'].mon-huge {
+  color: var(--color-warn);
+}
+
+[data-tone='bad'].mon-big,
+[data-tone='bad'].mon-huge {
+  color: var(--color-danger);
+}
+
+[data-tone='idle'].mon-big {
+  color: var(--color-text-muted);
+}
+
+.mon-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-1) var(--space-3);
+  align-items: baseline;
+  margin-top: var(--space-2);
+}
+
+.mon-row .mon-bar {
+  grid-column: 1 / -1;
+}
+
+.mon-stat {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.mon-split {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-5);
+}
+
+.mon-triple {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.mon-hint {
+  margin: var(--space-2) 0 0;
+  color: var(--color-text-muted);
+  font-size: 0.8125rem;
+}
+
+/* Meters */
+
+.mon-bar {
+  --bar-color: var(--color-accent);
+  position: relative;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--color-surface-raised);
+}
+
+.mon-bar[data-tone='warn'] {
+  --bar-color: var(--color-warn);
+}
+
+.mon-bar[data-tone='bad'] {
+  --bar-color: var(--color-danger);
+}
+
+.mon-bar[data-tone='info'] {
+  --bar-color: var(--color-info);
+}
+
+.mon-bar-thick {
+  height: 18px;
+  margin-top: var(--space-2);
+}
+
+.mon-bar-labelled {
+  margin-bottom: 1.25rem;
+}
+
+.mon-bar-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--bar-color);
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+
+.mon-bar-mark {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--color-text);
+}
+
+.mon-bar-mark[data-label]::after {
+  content: attr(data-label);
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--color-text-muted);
+  font-size: 0.75rem;
+  font-style: normal;
+}
+
+.mon-bar-peak {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 3px;
+  margin-left: -1px;
+  background: #ffffff;
+  opacity: 0;
+}
+
+/* Blink indicator, flags and sparkline */
+
+.mon-blink-flash {
+  padding: var(--space-1) var(--space-4);
+  border: 2px solid var(--color-border);
+  border-radius: 999px;
+  color: var(--color-text-muted);
+  font-size: 1.5rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  opacity: 0.55;
+}
+
+.mon-blink-flash[data-on='true'] {
+  border-color: var(--color-info);
+  background: var(--color-info);
+  color: #04101f;
+  opacity: 1;
+  box-shadow: 0 0 18px var(--color-info);
+}
+
+.mon-spark {
+  display: block;
+  width: 100%;
+  height: 80px;
+  margin-top: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+}
+
+.mon-flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.mon-flag {
+  padding: 2px var(--space-3);
+  border: 2px solid var(--color-border);
+  border-radius: 999px;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+
+.mon-flag[data-on='true'] {
+  border-color: var(--color-warn);
+  background: var(--color-warn);
+  color: #1d1300;
+}
+
+/* Event log */
+
+.mon-log {
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.mon-log-title {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-md);
+}
+
+.mon-empty {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.mon-log-list {
+  max-height: 24rem;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.mon-log-row {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr) 3.25rem 5.5rem;
+  gap: var(--space-2);
+  align-items: baseline;
+  padding: var(--space-1) 0;
+  border-bottom: 1px solid var(--color-border);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.mon-log-time,
+.mon-log-duration {
+  color: var(--color-text-muted);
+}
+
+.mon-log-duration {
+  text-align: right;
+}
+
+.mon-log-type {
+  font-weight: 700;
+}
+
+.mon-log-level {
+  font-weight: 700;
+}
+
+.mon-log-row[data-level='0'] .mon-log-level {
+  color: var(--color-info);
+}
+
+.mon-log-row[data-level='1'] .mon-log-level {
+  color: var(--color-warn);
+}
+
+.mon-log-row[data-level='2'] .mon-log-level,
+.mon-log-row[data-level='3'] .mon-log-level {
+  color: var(--color-danger);
+}
+
+/* A restrained alarm flash that never covers the numbers for long. */
+
+.mon-flash {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  opacity: 0.3;
+  pointer-events: none;
+}
+
+.mon-flash-inner {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+
+@media (forced-colors: active) {
+  .mon-card {
+    border-color: CanvasText;
+  }
+}
