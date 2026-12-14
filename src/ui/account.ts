@@ -1,47 +1,39 @@
+import { DRIVER_SESSION_MESSAGE, driverSessionProblem } from '../sync/access';
 import { MAX_PIN_LENGTH } from '../sync/identity';
 import { syncConfigured } from '../sync/supabase';
 import { button, clear, el, field, input } from './dom';
-import { page, statusPills, type ScreenFactory } from './screen';
+import { page, type ScreenFactory } from './screen';
 
 type Ctx = Parameters<ScreenFactory>[0];
 
+/** The sign-in screen: the landing page of the app until a driver is signed in. */
 export const accountScreen: ScreenFactory = (ctx) => {
   const body = el('div', { className: 'stack' });
-  const pills = statusPills(ctx);
 
   const render = () => {
     clear(body);
-    const { account } = ctx.store.state;
-    if (!syncConfigured) body.append(localOnlyNotice(ctx));
-    else if (account.signedIn) body.append(signedInView(ctx));
-    else body.append(driverSignInForm(ctx));
+    const { account, signInNotice } = ctx.store.state;
+    if (!syncConfigured) body.append(unavailableNotice());
+    else if (account.signedIn) body.append(blockedView(ctx));
+    else body.append(driverSignInForm(ctx, signInNotice));
   };
   render();
   const unsubscribe = ctx.store.subscribe((state, previous) => {
-    if (state.account !== previous.account) render();
+    if (state.account.signedIn !== previous.account.signedIn || state.account.role !== previous.account.role) render();
   });
 
-  const element = page('Account', pills.element, body);
-  return {
-    element,
-    dispose: () => {
-      unsubscribe();
-      pills.dispose();
-    },
-  };
+  return { element: page('Driver sign in', body), dispose: unsubscribe };
 };
 
-function localOnlyNotice(ctx: Ctx): HTMLElement {
-  return el(
-    'section',
-    { className: 'card stack' },
-    el('p', { className: 'muted', text: 'Accounts are not available in this build. The app works fully on this device without one.' }),
-    button('Continue', () => ctx.navigate({ name: 'home' }), 'button-primary'),
-  );
+function unavailableNotice(): HTMLElement {
+  return el('p', {
+    className: 'notice notice-warn',
+    text: 'This build is not connected to a backend, so drivers cannot sign in. Ask your employer for the current app address.',
+  });
 }
 
-function driverSignInForm(ctx: Ctx): HTMLElement {
-  const message = el('p', { className: 'error-text', attrs: { role: 'alert' } });
+function driverSignInForm(ctx: Ctx, notice: string | null): HTMLElement {
+  const message = el('p', { className: 'error-text', attrs: { role: 'alert' }, text: notice ?? '' });
   const company = input({ name: 'company', autocomplete: 'off', required: true, maxLength: 16 });
   company.setAttribute('autocapitalize', 'characters');
   company.setAttribute('autocorrect', 'off');
@@ -72,6 +64,7 @@ function driverSignInForm(ctx: Ctx): HTMLElement {
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     message.textContent = '';
+    ctx.store.set({ signInNotice: null });
     submit.disabled = true;
     void ctx.auth.driverSignIn(company.value, driverId.value, pin.value).then((error) => {
       submit.disabled = false;
@@ -81,44 +74,23 @@ function driverSignInForm(ctx: Ctx): HTMLElement {
   });
 
   return el(
-    'div',
-    { className: 'stack' },
-    el(
-      'section',
-      { className: 'auth-panel' },
-      el('h2', { text: 'Driver sign in' }),
-      el('p', {
-        text: 'Sign in with the company code, Driver ID and PIN from your employer to share trip summaries and alerts. Video never leaves this device.',
-      }),
-      form,
-    ),
-    button('Continue without an account', () => ctx.navigate({ name: 'home' }), 'button-quiet'),
+    'section',
+    { className: 'auth-panel' },
+    el('h2', { text: 'Sign in to start' }),
+    el('p', {
+      text: 'Sign in with the company code, Driver ID and PIN from your employer. Your trip summaries and alerts are shared with your company. Video is analysed on this device and never leaves it.',
+    }),
+    form,
   );
 }
 
-function signedInView(ctx: Ctx): HTMLElement {
-  const { account } = ctx.store.state;
-  const status = !account.active
-    ? 'This account has been deactivated. Nothing is shared. Contact your employer.'
-    : account.companyId
-      ? 'Trip summaries and alerts are shared with your company managers.'
-      : 'This account is not part of a company, so nothing is shared. Ask your employer for a Driver ID and PIN.';
+/** A session that exists but may not use the driver app, for example while the profile cannot be read offline. */
+function blockedView(ctx: Ctx): HTMLElement {
+  const problem = driverSessionProblem(ctx.store.state.account);
   return el(
     'section',
     { className: 'card stack' },
-    el('h2', { text: account.fullName || 'Signed in' }),
-    el(
-      'ul',
-      { className: 'list' },
-      summaryRow('Company', account.companyName ?? 'None'),
-      account.driverCode ? summaryRow('Driver ID', account.driverCode) : account.email ? summaryRow('Email', account.email) : null,
-    ),
-    el('p', { text: status }),
-    button('Done', () => ctx.navigate({ name: 'home' }), 'button-primary'),
-    button('Sign out', () => void ctx.signOut(), 'button-quiet'),
+    el('p', { className: 'error-text', attrs: { role: 'alert' }, text: DRIVER_SESSION_MESSAGE[problem ?? 'unverified'] }),
+    button('Sign out', () => void ctx.signOut(), 'button-primary'),
   );
-}
-
-function summaryRow(label: string, value: string): HTMLElement {
-  return el('li', { className: 'list-row' }, el('span', { className: 'muted', text: label }), el('strong', { text: value }));
 }

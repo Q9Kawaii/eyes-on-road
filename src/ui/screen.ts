@@ -36,7 +36,7 @@ export function statusPills(ctx: AppContext): { element: HTMLElement; dispose: (
             className: pendingSync > 0 ? 'pill pill-warn' : 'pill',
             text: pendingSync > 0 ? `${pendingSync} waiting to sync` : 'Synced',
           })
-        : el('span', { className: 'pill', text: 'Local only' }),
+        : null,
     ]);
   };
   render();

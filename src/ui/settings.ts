@@ -128,10 +128,9 @@ export const settingsScreen: ScreenFactory = (ctx) => {
     ),
     el('section', { className: 'card stack' },
       el('h2', { text: 'Account' }),
-      el('p', { text: account.signedIn ? (account.email ?? 'Signed in') : 'Not signed in.' }),
-      account.signedIn
-        ? button('Sign out', () => void ctx.signOut().then(() => ctx.navigate({ name: 'home' })))
-        : button('Sign in or join a company', () => ctx.navigate({ name: 'account' })),
+      el('p', { text: `${account.fullName || 'Driver'}${account.driverCode ? ` (Driver ID ${account.driverCode})` : ''}${account.companyName ? `, ${account.companyName}` : ''}` }),
+      button('Sign out', () => void ctx.signOut()),
+      el('p', { className: 'field-hint', text: 'You will need the company code, Driver ID and PIN to sign in again. Trips waiting to be sent are discarded when you sign out.' }),
     ),
     button('Back', () => ctx.navigate({ name: 'home' }), 'button-primary'),
   );

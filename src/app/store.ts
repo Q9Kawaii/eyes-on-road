@@ -11,6 +11,8 @@ export interface AppState {
   /** True when the stored calibration is from an older version and was discarded. */
   baselineOutdated: boolean;
   account: AccountState;
+  /** Why the last account was turned away from the driver app, shown on the sign-in screen. */
+  signInNotice: string | null;
   online: boolean;
   /** Rows waiting to be synchronised. */
   pendingSync: number;
@@ -25,6 +27,7 @@ export const INITIAL_STATE: AppState = {
   baseline: null,
   baselineOutdated: false,
   account: SIGNED_OUT,
+  signInNotice: null,
   online: true,
   pendingSync: 0,
   offlineReady: false,

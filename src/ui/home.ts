@@ -15,11 +15,7 @@ export const homeScreen: ScreenFactory = (ctx) => {
   const render = () => {
     renderRecalibrate();
     const { account, baseline, baselineOutdated } = ctx.store.state;
-    const who = account.signedIn
-      ? account.companyId
-        ? 'Signed in. Trip summaries are shared with your company.'
-        : 'Signed in. Join a company to share trip summaries.'
-      : 'Using the app on this device only.';
+    const who = `Signed in as ${account.fullName || account.driverCode || 'driver'}${account.companyName ? ` at ${account.companyName}` : ''}. Trip summaries are shared with your company.`;
     const calibration = baseline
       ? 'Calibrated for you.'
       : baselineOutdated
@@ -61,7 +57,6 @@ export const homeScreen: ScreenFactory = (ctx) => {
       }),
       navRow('history', 'Trip history', () => ctx.navigate({ name: 'history' })),
       navRow('settings', 'Settings', () => ctx.navigate({ name: 'settings' })),
-      navRow('user', 'Account', () => ctx.navigate({ name: 'account' })),
     ),
     el('p', {
       className: 'fine-print',

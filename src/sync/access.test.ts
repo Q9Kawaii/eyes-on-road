@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isStaff, resolveAccess } from './access';
+import { driverSessionProblem, isDriverSession, isStaff, resolveAccess } from './access';
 
 const base = { signedIn: true, superadmin: false, active: true, companyId: 'c1', role: 'driver' as const };
 
@@ -33,5 +33,29 @@ describe('resolveAccess', () => {
     expect(isStaff('manager')).toBe(true);
     expect(isStaff('driver')).toBe(false);
     expect(isStaff('none')).toBe(false);
+  });
+});
+
+describe('driver session', () => {
+  it('accepts an active driver with a company', () => {
+    expect(isDriverSession(base)).toBe(true);
+    expect(driverSessionProblem(base)).toBeNull();
+  });
+
+  it('rejects staff and the platform owner', () => {
+    expect(driverSessionProblem({ ...base, role: 'manager' })).toBe('not-driver');
+    expect(driverSessionProblem({ ...base, role: 'admin' })).toBe('not-driver');
+    expect(driverSessionProblem({ ...base, superadmin: true })).toBe('not-driver');
+  });
+
+  it('rejects deactivated drivers, drivers without a company and unverified sessions', () => {
+    expect(driverSessionProblem({ ...base, active: false })).toBe('inactive');
+    expect(driverSessionProblem({ ...base, companyId: null })).toBe('no-company');
+    expect(driverSessionProblem({ ...base, role: null })).toBe('unverified');
+  });
+
+  it('is not a session when signed out', () => {
+    expect(isDriverSession({ ...base, signedIn: false })).toBe(false);
+    expect(driverSessionProblem({ ...base, signedIn: false })).toBeNull();
   });
 });

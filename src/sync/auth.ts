@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Role } from '../shared/dbTypes';
 import { Emitter } from '../shared/emitter';
+import { DRIVER_SESSION_MESSAGE, driverSessionProblem } from './access';
 import { buildDriverEmail, validateDriverLogin } from './identity';
 import { getSupabase } from './supabase';
 
@@ -25,6 +26,10 @@ export interface AccountState {
   /** True while a password recovery link is being used and a new password is expected. */
   recovery: boolean;
 }
+
+type CachedAccount = Pick<AccountState, 'userId' | 'fullName' | 'companyId' | 'companyName' | 'driverCode' | 'role' | 'active' | 'superadmin'>;
+
+const ACCOUNT_CACHE_KEY = 'eor.account';
 
 export const SIGNED_OUT: AccountState = {
   available: false,
@@ -80,7 +85,9 @@ export function validateCompanyName(name: string): string | null {
 /** Turns a raw authentication error into a message for people. */
 export function friendlyAuthError(message: string, subject: 'account' | 'driver' = 'account'): string {
   const text = message.toLowerCase();
-  if (text.includes('banned') || text.includes('deactivated')) return 'This account has been deactivated. Contact your administrator.';
+  if (text.includes('banned') || text.includes('deactivated')) {
+    return subject === 'driver' ? DRIVER_SESSION_MESSAGE.inactive : 'This account has been deactivated. Contact your administrator.';
+  }
   if (text.includes('invalid login credentials')) {
     return subject === 'driver' ? 'The company code, Driver ID or PIN is not correct.' : 'The email or password is not correct.';
   }
@@ -105,7 +112,10 @@ export class AuthService extends Emitter<{ change: AccountState }> {
   private recovery = false;
   private readonly client: SupabaseClient | null;
 
-  constructor(client: SupabaseClient | null = getSupabase()) {
+  constructor(
+    client: SupabaseClient | null = getSupabase(),
+    private readonly cache: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null = typeof localStorage === 'undefined' ? null : localStorage,
+  ) {
     super();
     this.client = client;
     this.current = { ...SIGNED_OUT, available: client !== null };
@@ -142,8 +152,17 @@ export class AuthService extends Emitter<{ change: AccountState }> {
     const invalid = validateDriverLogin(companyCode, driverCode, pin);
     if (invalid) return invalid;
     if (!this.client) return 'Accounts are not available in this build.';
-    const { error } = await this.client.auth.signInWithPassword({ email: buildDriverEmail(companyCode, driverCode), password: pin });
-    return error ? friendlyAuthError(error.message, 'driver') : null;
+    const { data, error } = await this.client.auth.signInWithPassword({ email: buildDriverEmail(companyCode, driverCode), password: pin });
+    if (error) return friendlyAuthError(error.message, 'driver');
+    // The driver app accepts only active driver accounts. Read the profile now so a staff or
+    // deactivated account is turned away with a clear message and signed out again.
+    await this.refresh(data.user?.id ?? null, data.user?.email ?? null);
+    const problem = driverSessionProblem(this.current);
+    if (problem && problem !== 'unverified') {
+      await this.signOut();
+      return DRIVER_SESSION_MESSAGE[problem];
+    }
+    return null;
   }
 
   /** Starts the Google flow. The browser leaves the page; returns an error message only when it cannot start. */
@@ -189,6 +208,7 @@ export class AuthService extends Emitter<{ change: AccountState }> {
   async signOut(): Promise<void> {
     this.recovery = false;
     await this.client?.auth.signOut();
+    this.writeCache(null);
     this.setState({ ...SIGNED_OUT, available: this.client !== null });
   }
 
@@ -206,10 +226,13 @@ export class AuthService extends Emitter<{ change: AccountState }> {
         .maybeSingle<ProfileRow>(),
       this.client.rpc('is_superadmin'),
     ]);
-    if ((profile.error || owner.error) && this.current.userId === userId) {
-      // Offline or a transient failure: keep the last known membership.
-      this.setState({ ...this.current, available, email, recovery: this.recovery });
-      return;
+    if (profile.error || owner.error) {
+      // Offline or a transient failure: keep the last known membership, from memory or from the last successful read.
+      const known = this.current.userId === userId ? this.current : this.readCache(userId);
+      if (known) {
+        this.setState({ ...SIGNED_OUT, ...known, available, signedIn: true, userId, email, recovery: this.recovery });
+        return;
+      }
     }
     const data = profile.data;
     let companyName: string | null = null;
@@ -217,7 +240,7 @@ export class AuthService extends Emitter<{ change: AccountState }> {
       const company = await this.client.from('companies').select('name').eq('id', data.company_id).maybeSingle<{ name: string }>();
       companyName = company.data?.name ?? null;
     }
-    this.setState({
+    const next: AccountState = {
       available,
       signedIn: true,
       userId,
@@ -230,7 +253,42 @@ export class AuthService extends Emitter<{ change: AccountState }> {
       active: data?.active ?? true,
       superadmin: owner.data === true,
       recovery: this.recovery,
-    });
+    };
+    if (!profile.error && !owner.error) this.writeCache(next);
+    this.setState(next);
+  }
+
+  private writeCache(state: AccountState | null): void {
+    try {
+      if (!state) {
+        this.cache?.removeItem(ACCOUNT_CACHE_KEY);
+        return;
+      }
+      const value: CachedAccount = {
+        userId: state.userId,
+        fullName: state.fullName,
+        companyId: state.companyId,
+        companyName: state.companyName,
+        driverCode: state.driverCode,
+        role: state.role,
+        active: state.active,
+        superadmin: state.superadmin,
+      };
+      this.cache?.setItem(ACCOUNT_CACHE_KEY, JSON.stringify(value));
+    } catch {
+      // Storage can be full or blocked. The session still works while online.
+    }
+  }
+
+  private readCache(userId: string): CachedAccount | null {
+    try {
+      const raw = this.cache?.getItem(ACCOUNT_CACHE_KEY);
+      if (!raw) return null;
+      const value = JSON.parse(raw) as CachedAccount;
+      return value.userId === userId ? value : null;
+    } catch {
+      return null;
+    }
   }
 
   private setState(next: AccountState): void {

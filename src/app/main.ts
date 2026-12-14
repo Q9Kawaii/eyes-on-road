@@ -15,6 +15,7 @@ import { setupScreen } from '../ui/setup';
 import { summaryScreen } from '../ui/summary';
 import { startInstallTracking } from '../platform/install';
 import { hasValidConsent } from '../storage/settings';
+import { isDriverSession } from '../sync/access';
 import { createContext, initialise } from './context';
 import { redirectFor } from './guard';
 import { createWindowTarget, Router, type Route, type RouteName } from './router';
@@ -56,6 +57,7 @@ function start(root: HTMLElement): void {
 
   const show = (route: Route) => {
     const redirect = redirectFor(route, {
+      signedIn: isDriverSession(ctx.store.state.account),
       hasConsent: hasValidConsent(ctx.store.state.profile),
       cameraActive: ctx.runtime.camera.state === 'active',
       hasBaseline: ctx.store.state.baseline !== null,
@@ -88,6 +90,11 @@ function start(root: HTMLElement): void {
         if (document.visibilityState === 'visible') check();
       });
     },
+  });
+
+  // Signing in or out, or losing the right to use the app, moves the driver to the matching screen at once.
+  ctx.store.subscribe((state, previous) => {
+    if (isDriverSession(state.account) !== isDriverSession(previous.account)) show(router.current);
   });
 
   root.textContent = 'Loading';

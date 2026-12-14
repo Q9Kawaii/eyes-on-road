@@ -5,6 +5,7 @@ import { Voice } from '../alerts/voice';
 import { createOutboxStorage } from '../storage/outboxStore';
 import { clearBaseline, loadProfile, lookupBaseline, loadSettings, saveBaseline, saveProfile, saveSettings } from '../storage/settings';
 import type { AppSettings, LocalProfile } from '../storage/db';
+import { DRIVER_SESSION_MESSAGE, driverSessionProblem } from '../sync/access';
 import { AuthService } from '../sync/auth';
 import { Outbox } from '../sync/outbox';
 import { createSupabaseSink } from '../sync/remote';
@@ -21,7 +22,7 @@ export interface AppContext {
   router: Router;
   runtime: VisionRuntime;
   auth: AuthService;
-  /** Null in local-only mode. */
+  /** Null when the build has no backend configuration. */
   outbox: Outbox | null;
   alarm: Alarm;
   voice: Voice;
@@ -62,6 +63,13 @@ export function createContext(router: Router): AppContext {
   let knownUser: string | null = null;
   auth.on('change', (account) => {
     store.set({ account });
+    // The driver app is for active driver accounts only. Anything else is signed out with a reason.
+    const problem = driverSessionProblem(account);
+    if (problem && problem !== 'unverified') {
+      store.set({ signInNotice: DRIVER_SESSION_MESSAGE[problem] });
+      void auth.signOut();
+      return;
+    }
     // Rows are attributed to whoever is signed in when they are sent, so a queue
     // must never be handed to a different account.
     if (account.userId !== null && knownUser !== null && account.userId !== knownUser) void outbox?.clear();
