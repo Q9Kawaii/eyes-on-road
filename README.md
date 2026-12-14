@@ -29,6 +29,7 @@ The screenshots are produced by `scripts/screenshots.mjs` against a production b
 - Per-driver calibration, so thresholds are relative to the driver's own open-eye and head-pose baseline. Three sensitivity levels, set per driver by the employer. Gaze is measured relative to the calibration, so an off-centre windscreen mount works. Drivers can recalibrate at any time from Home, Settings or the drive screen after moving the phone or changing glasses or seat, and can clear the calibration in Settings.
 - Calm alerts: level 1 is a silent banner, level 2 adds a tone, a spoken warning and vibration, and level 3 is a siren with a large banner that never blocks the screen and stops by itself once the driver's eyes are open and face is forward.
 - Works offline after the first load. Models and WebAssembly files are served from the application itself.
+- Phone-in-stand detection: on a phone, the motion sensors notice when the phone is taken out of its windscreen stand during a trip. It is logged as "Phone removed from stand" with its duration, and the driver hears a short "Put the phone back in the stand" without a siren. Road vibration, braking and turns do not trigger it. It needs motion sensor access (iOS asks when the trip starts) and is off for webcams.
 - Safeguards for real use: screen wake lock, camera recovery, adaptive frame rate, tamper events when the page is hidden.
 - Driver feedback: an alert can be reported as a false alarm, locally and on the dashboard.
 - Fleet dashboard for employers and managers: KPIs, trends, event breakdown, driver table with a risk badge, trip timelines, driver account management and team roles.
@@ -51,6 +52,7 @@ Defaults at medium sensitivity. Low sensitivity multiplies durations by 1.4 and 
 | NO_FACE | No face for 5 s | 1 |
 | CAMERA_BLOCKED | Dark, uniform frame without a face for 3 s | 1 |
 | LOW_LIGHT | Low luminance for 5 s, once per trip | 1 |
+| DEVICE_REMOVED | The phone is taken out of its stand: gravity direction more than 30 degrees from the orientation after calibration for 2 s, or handling (strong movement for 0.7 s with a tilt over 15 degrees). Clears after 3 s within 12 degrees | 2, quiet |
 
 Alert rules: level 1 never makes a sound, speaks or vibrates. Voice starts at level 2 and is limited to once per minute per type. After an alert ends, the same type stays quiet for 30 s, and only one audible alert is allowed per 10 s, except for a microsleep. Level 3 is used only for a microsleep or for two level 2 drowsiness alerts within five minutes. A tap on the level 3 banner silences the siren for 30 s.
 

@@ -58,7 +58,7 @@ A driver signs in with a synthetic address built from the Driver ID and the comp
 - `default-src 'self'`; `script-src 'self' 'wasm-unsafe-eval'` (required by MediaPipe WebAssembly); `style-src 'self'` (no inline styles).
 - `connect-src` limited to the application and the Supabase host.
 - `worker-src 'self' blob:`; `object-src 'none'`; `frame-ancestors 'none'`; `base-uri 'self'`.
-- `Permissions-Policy: camera=(self)` with microphone, geolocation, payment and USB disabled.
+- `Permissions-Policy: camera=(self), accelerometer=(self), gyroscope=(self)` with microphone, geolocation, payment and USB disabled. The motion sensors serve only the phone-in-stand check; their readings are not stored or sent, only the resulting `DEVICE_REMOVED` event.
 - `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options` and HSTS.
 
 Because inline styles are blocked, the code sets presentation through classes and attributes only.

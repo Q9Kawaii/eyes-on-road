@@ -72,6 +72,7 @@ The platform owner account never belongs to a company. Adding the owner's email,
 - Active drivers: distinct drivers with at least one trip in the range.
 - Alerts per hour: alerts divided by driving hours.
 - Microsleeps and phone use events: alerts of type MICROSLEEP and PHONE_USE.
+- Phone removed from stand: alerts of type DEVICE_REMOVED, recorded when the driver app sensed that the phone left its windscreen stand during a trip. It appears in the overview and driver figures, in trip timelines and in the events tables, labelled "Phone removed from stand".
 - False alarm rate: false-alarm reports divided by all warning events (level 1 or higher). Shown as not available when there were none.
 - Average fatigue: trip averages weighted by trip duration. Maximum fatigue: the highest trip maximum.
 - Daily trend: alerts per driving hour for each calendar day in the viewer's time zone, using the trip start day for hours. Days without driving show a gap.

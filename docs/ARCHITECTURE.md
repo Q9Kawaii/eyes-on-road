@@ -34,8 +34,13 @@ The engine is a pure state machine: it receives per-frame metrics with a timesta
 | NO_FACE | No face for 5 s |
 | CAMERA_BLOCKED | Dark uniform frame without a face for 3 s |
 | LOW_LIGHT | Low luminance for 5 s, once per trip |
+| DEVICE_REMOVED | Phone taken out of its stand, from the motion sensors (not frames; see below) |
 
 Low sensitivity multiplies durations by 1.4 and high by 0.7. A blink shorter than 400 ms is not an event. A fatigue score from 0 to 100 combines PERCLOS, yawn rate, event counts and blink rate deviation.
+
+### Stand detection
+
+`MountMonitor` (`src/sensors/mount.ts`) is pure. It receives `accelerationIncludingGravity` samples (or, when a device reports none, `DeviceOrientation` angles converted to a gravity vector), isolates gravity with a low-pass filter (time constant 0.5 s) and measures the angle to a reference direction. The reference is the median of about one second of samples taken when a trip starts and again after every recalibration. The phone counts as removed when the angle stays above 30 degrees for 2 s, or when high-pass movement above 4 m/s^2 lasts 0.7 s (spikes under 150 ms are bridged) with an angle above 15 degrees. It clears after 3 s within 12 degrees, and a new removal is ignored for 30 s after that. Thresholds are in `MOUNT` in `src/detection/config.ts`. `TripSession` turns transitions into one `DEVICE_REMOVED` event per removal (level 2, with its duration, the angle and whether the face was lost at the same time as metrics). The alert is a banner and a short spoken message, with no siren. iOS needs `requestPermission()` inside a tap, so Start trip and the Live detection link ask for it; if it is denied or missing, the trip records `mountDetection: unavailable` on the device and the Live monitor Stand card says "Motion sensors not available". Webcam sessions skip the feature.
 
 ### Live monitor
 
