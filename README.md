@@ -7,6 +7,22 @@ Fleet dashboard: https://eyes-on-road.vercel.app/dashboard
 
 EyesOnRoad is an assistive tool. It can miss warning signs and it can raise false alarms. It does not replace the attention or judgement of the driver.
 
+## Screenshots
+
+The interface is light with a faint blue tint. The drive screen follows the device dark mode at night, or can be set to Auto, Light or Dim in Settings.
+
+| Driver home | Setup | Drive | Drive, dim |
+| --- | --- | --- | --- |
+| ![Driver home](docs/screenshots/driver-home.png) | ![Camera setup](docs/screenshots/driver-setup.png) | ![Drive screen](docs/screenshots/drive-light.png) | ![Drive screen, dim theme](docs/screenshots/drive-dim.png) |
+
+![Live detection monitor](docs/screenshots/live-monitor.png)
+
+![Fleet dashboard overview](docs/screenshots/dashboard-overview.png)
+
+![Fleet dashboard sign in](docs/screenshots/dashboard-sign-in.png)
+
+The screenshots are produced by `scripts/screenshots.mjs` against a production build. The dashboard images use mocked data.
+
 ## Features
 
 - Detection of closed eyes, microsleeps, rising fatigue (PERCLOS), yawning, head nodding, looking away, phone use, a missing face and a blocked camera.
