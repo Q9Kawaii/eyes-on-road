@@ -1,0 +1,457 @@
+import { RULES } from '../../detection/config';
+import type { DebugFrame, EngineDebugState } from '../../detection/debug';
+import type { DetectionEventType } from '../../detection/types';
+import { NORMAL_BLINK_MAX, NORMAL_BLINK_MIN } from '../../detection/fatigueScore';
+import { BLOCKED_STD_DEV, LOW_LIGHT_MEAN } from '../../vision/frameQuality';
+import { el } from '../dom';
+import { Sparkline } from './sparkline';
+import { Bar, Card, formatSeconds, metricRow, TextSlot, type Tone } from './widgets';
+
+/** Settings of the running pipeline that the engine does not know about. */
+export interface MonitorEnvironment {
+  profile: string;
+  delegate: string;
+}
+
+/** Values every card reads on each render. The object is reused between renders. */
+export interface CardContext {
+  frame: DebugFrame;
+  s: Readonly<EngineDebugState>;
+  env: MonitorEnvironment;
+  /** True when the preview is mirrored, so left and right match the picture. */
+  mirrored: boolean;
+  isActive: (type: DetectionEventType) => boolean;
+}
+
+export interface CardView {
+  card: Card;
+  update(ctx: CardContext): void;
+  reset?(): void;
+}
+
+const EAR_SCALE = 0.5;
+const PERCLOS_SCALE = 0.4;
+
+const fixed = (value: number, digits = 2): string => value.toFixed(digits);
+const signed = (value: number): string => `${value >= 0 ? '+' : '-'}${Math.abs(value).toFixed(0)}\u00b0`;
+const ms = (value: number): string => `${Math.round(value)} ms`;
+
+function big(initial = '--'): TextSlot {
+  return new TextSlot('mon-big', initial);
+}
+
+function small(initial = '--'): TextSlot {
+  return new TextSlot('mon-value', initial);
+}
+
+function fatigueCard(): CardView {
+  const card = new Card('fatigue', 'Fatigue score', { wide: true });
+  const value = new TextSlot('mon-huge', '0');
+  const bar = new Bar([{ at: 0.4, label: '40' }, { at: 0.7, label: '70' }], 'mon-bar-thick');
+  card.body.append(el('div', { className: 'mon-hero' }, value.element, el('span', { className: 'mon-unit', text: '/ 100' })), bar.element);
+  return {
+    card,
+    update({ s }) {
+      const score = Math.round(s.fatigueScore);
+      const tone: Tone = score >= 70 ? 'bad' : score >= 40 ? 'warn' : 'ok';
+      value.set(String(score));
+      value.tone(tone);
+      bar.set(score / 100, tone);
+      card.light(s.t, tone === 'bad' ? 'triggered' : tone === 'warn' ? 'building' : s.faceVisible ? 'ok' : 'idle');
+    },
+  };
+}
+
+function eyesCard(): CardView {
+  const card = new Card('eyes', 'Eyes');
+  const earA = small();
+  const earB = small();
+  const barA = new Bar([{ at: 0.5 }]);
+  const barB = new Bar([{ at: 0.5 }]);
+  const markA = barA.element.querySelector<HTMLElement>('.mon-bar-mark');
+  const markB = barB.element.querySelector<HTMLElement>('.mon-bar-mark');
+  const state = big('--');
+  const closedFor = small('0 ms');
+  const lastClosure = small('--');
+  const hint = el('p', { className: 'mon-hint' });
+  card.body.append(
+    state.element,
+    metricRow('Left eye EAR', earA, barA),
+    metricRow('Right eye EAR', earB, barB),
+    metricRow('Closed for', closedFor),
+    metricRow('Last closure', lastClosure),
+    hint,
+  );
+  let lastThreshold = -1;
+  return {
+    card,
+    update({ s, frame, mirrored, isActive }) {
+      const face = frame.face;
+      const left = face ? (mirrored ? face.earRight : face.earLeft) : 0;
+      const right = face ? (mirrored ? face.earLeft : face.earRight) : 0;
+      if (s.earThreshold !== lastThreshold) {
+        lastThreshold = s.earThreshold;
+        if (markA) barA.moveMarker(markA, s.earThreshold / EAR_SCALE);
+        if (markB) barB.moveMarker(markB, s.earThreshold / EAR_SCALE);
+        hint.textContent = `Closed below ${fixed(s.earThreshold)}`;
+      }
+      earA.set(face ? fixed(left) : '--');
+      earB.set(face ? fixed(right) : '--');
+      barA.set(left / EAR_SCALE, left < s.earThreshold ? 'bad' : 'ok');
+      barB.set(right / EAR_SCALE, right < s.earThreshold ? 'bad' : 'ok');
+      const closed = s.eyesClosed || s.eyesClosedLatched;
+      state.set(!s.faceVisible && !closed ? 'NO FACE' : closed ? 'CLOSED' : 'OPEN');
+      state.tone(closed ? 'bad' : s.faceVisible ? 'ok' : 'idle');
+      closedFor.set(ms(s.closedMs));
+      lastClosure.set(s.lastClosureMs > 0 ? ms(s.lastClosureMs) : '--');
+      const triggered = isActive('EYES_CLOSED') || isActive('MICROSLEEP');
+      card.light(s.t, !s.faceVisible && !closed ? 'idle' : triggered ? 'triggered' : closed ? 'building' : 'ok');
+    },
+  };
+}
+
+function blinkCard(spark: Sparkline): CardView {
+  const card = new Card('blinks', 'Blinks', { wide: true });
+  const count = big('0');
+  const rate = big('--');
+  const last = small('--');
+  const flash = el('span', { className: 'mon-blink-flash', text: 'BLINK', attrs: { 'aria-hidden': 'true' } });
+  card.body.append(
+    el(
+      'div',
+      { className: 'mon-split' },
+      el('div', { className: 'mon-stat' }, el('span', { className: 'mon-label', text: 'Total' }), count.element),
+      el('div', { className: 'mon-stat' }, el('span', { className: 'mon-label', text: 'Per minute' }), rate.element),
+      flash,
+    ),
+    spark.element,
+    metricRow('Last blink', last),
+    el('p', { className: 'mon-hint', text: `Normal is ${NORMAL_BLINK_MIN} to ${NORMAL_BLINK_MAX} per minute. Dashed line is the closed-eye threshold.` }),
+  );
+  let flashOn = false;
+  return {
+    card,
+    update({ s }) {
+      count.set(String(s.blinkCount));
+      rate.set(s.blinkRate === null ? '--' : String(Math.round(s.blinkRate)));
+      last.set(s.blinkCount > 0 ? ms(s.lastBlinkMs) : '--');
+      if (s.blinkLatched !== flashOn) {
+        flashOn = s.blinkLatched;
+        flash.dataset.on = String(flashOn);
+      }
+      card.light(s.t, s.faceVisible ? 'ok' : 'idle');
+    },
+  };
+}
+
+function microsleepCard(): CardView {
+  const card = new Card('microsleep', 'Eyes closed / microsleep');
+  const firstText = small('0.0 s');
+  const secondText = small('0.0 s');
+  const first = new Bar([], 'mon-bar-thick');
+  const second = new Bar([], 'mon-bar-thick');
+  const firstLabel = new TextSlot('mon-label', 'Eyes closed alert');
+  const secondLabel = new TextSlot('mon-label', 'Microsleep');
+  card.body.append(
+    el('div', { className: 'mon-row' }, firstLabel.element, firstText.element, first.element),
+    el('div', { className: 'mon-row' }, secondLabel.element, secondText.element, second.element),
+    el('p', { className: 'mon-hint', text: 'The thin marker holds the longest recent closure.' }),
+  );
+  let peak = 0;
+  let peakUntil = 0;
+  return {
+    card,
+    update({ s, isActive }) {
+      if (s.closedMs >= peak) {
+        peak = s.closedMs;
+        peakUntil = s.t + 1500;
+      } else if (s.t > peakUntil) {
+        peak = s.closedMs;
+      }
+      firstLabel.set(`Eyes closed alert at ${formatSeconds(s.eyesClosedLimitMs)}`);
+      secondLabel.set(`Microsleep at ${formatSeconds(s.microsleepLimitMs)}`);
+      firstText.set(`${formatSeconds(s.closedMs)} / ${formatSeconds(s.eyesClosedLimitMs)}`);
+      secondText.set(`${formatSeconds(s.closedMs)} / ${formatSeconds(s.microsleepLimitMs)}`);
+      first.set(s.closedMs / s.eyesClosedLimitMs, isActive('EYES_CLOSED') || isActive('MICROSLEEP') ? 'bad' : 'warn');
+      second.set(s.closedMs / s.microsleepLimitMs, isActive('MICROSLEEP') ? 'bad' : 'warn');
+      first.setPeak(peak > 0 ? peak / s.eyesClosedLimitMs : -1);
+      second.setPeak(peak > 0 ? peak / s.microsleepLimitMs : -1);
+      const triggered = isActive('EYES_CLOSED') || isActive('MICROSLEEP');
+      card.light(s.t, !s.faceVisible && s.closedMs === 0 ? 'idle' : triggered ? 'triggered' : s.closedMs > 0 ? 'building' : 'ok');
+    },
+    reset() {
+      peak = 0;
+      peakUntil = 0;
+    },
+  };
+}
+
+function perclosCard(): CardView {
+  const card = new Card('perclos', 'PERCLOS (60 s)');
+  const value = big('0.0%');
+  const bar = new Bar(
+    [
+      { at: RULES.perclosLevel1 / PERCLOS_SCALE, label: '15%' },
+      { at: RULES.perclosLevel2 / PERCLOS_SCALE, label: '25%' },
+    ],
+    'mon-bar-thick mon-bar-labelled',
+  );
+  const note = new TextSlot('mon-hint', 'Warming up for 20 s');
+  card.body.append(value.element, bar.element, el('p', { className: 'mon-hint' }, note.element));
+  return {
+    card,
+    update({ s, isActive }) {
+      const pct = s.perclos * 100;
+      value.set(`${pct.toFixed(1)}%`);
+      const tone: Tone = s.perclos >= RULES.perclosLevel2 ? 'bad' : s.perclos >= RULES.perclosLevel1 ? 'warn' : 'ok';
+      value.tone(tone);
+      bar.set(s.perclos / PERCLOS_SCALE, tone);
+      note.set(s.perclosWarm ? 'Share of the last minute with eyes closed' : 'Warming up for 20 s, alerts start after that');
+      card.light(s.t, isActive('FATIGUE') ? 'triggered' : s.perclos >= RULES.perclosLevel1 ? 'building' : s.faceVisible ? 'ok' : 'idle');
+    },
+  };
+}
+
+function yawnCard(): CardView {
+  const card = new Card('yawn', 'Yawn');
+  const marText = small();
+  const jawText = small();
+  const marBar = new Bar([{ at: 0.6 }]);
+  const jawBar = new Bar([{ at: RULES.yawnJaw }]);
+  const marMark = marBar.element.querySelector<HTMLElement>('.mon-bar-mark');
+  const timer = small('0.0 s');
+  const timerBar = new Bar([]);
+  const count = big('0');
+  card.body.append(
+    el('div', { className: 'mon-stat' }, el('span', { className: 'mon-label', text: 'Yawns in 10 min' }), count.element),
+    metricRow('Mouth ratio (MAR)', marText, marBar),
+    metricRow('Jaw open', jawText, jawBar),
+    metricRow('Yawning for', timer, timerBar),
+  );
+  let lastThreshold = -1;
+  return {
+    card,
+    update({ s, frame, isActive }) {
+      const face = frame.face;
+      if (s.marThreshold !== lastThreshold) {
+        lastThreshold = s.marThreshold;
+        if (marMark) marBar.moveMarker(marMark, s.marThreshold);
+      }
+      marText.set(face ? fixed(face.mar) : '--');
+      jawText.set(face ? fixed(face.jawOpen) : '--');
+      marBar.set(face ? face.mar : 0, s.mouthOpen ? 'warn' : 'ok');
+      jawBar.set(face ? face.jawOpen : 0, s.mouthOpen ? 'warn' : 'ok');
+      timer.set(`${formatSeconds(s.yawnMs)} / ${formatSeconds(s.yawnLimitMs)}`);
+      timerBar.set(s.yawnMs / s.yawnLimitMs, isActive('YAWN') ? 'bad' : 'warn');
+      count.set(String(s.yawnsRecent));
+      card.light(s.t, isActive('YAWN') ? 'triggered' : s.mouthOpen ? 'building' : s.faceVisible ? 'ok' : 'idle');
+    },
+  };
+}
+
+function headCard(): CardView {
+  const card = new Card('head', 'Head pose');
+  const yaw = big();
+  const pitch = big();
+  const roll = big();
+  const yawDelta = small();
+  const pitchDelta = small();
+  const nodText = small('0.0 s');
+  const nodBar = new Bar([]);
+  card.body.append(
+    el(
+      'div',
+      { className: 'mon-triple' },
+      el('div', { className: 'mon-stat' }, el('span', { className: 'mon-label', text: 'Yaw' }), yaw.element),
+      el('div', { className: 'mon-stat' }, el('span', { className: 'mon-label', text: 'Pitch' }), pitch.element),
+      el('div', { className: 'mon-stat' }, el('span', { className: 'mon-label', text: 'Roll' }), roll.element),
+    ),
+    metricRow('Yaw from baseline', yawDelta),
+    metricRow('Pitch from baseline', pitchDelta),
+    metricRow(`Nod beyond ${RULES.nodPitchDeg}\u00b0 for`, nodText, nodBar),
+  );
+  return {
+    card,
+    update({ s, frame, isActive }) {
+      const face = frame.face;
+      yaw.set(face ? `${face.yaw.toFixed(0)}\u00b0` : '--');
+      pitch.set(face ? `${face.pitch.toFixed(0)}\u00b0` : '--');
+      roll.set(face ? `${face.roll.toFixed(0)}\u00b0` : '--');
+      yawDelta.set(face ? signed(s.yawDelta) : '--');
+      pitchDelta.set(face ? signed(s.pitchDelta) : '--');
+      nodText.set(`${formatSeconds(s.nodMs)} / ${formatSeconds(s.nodLimitMs)}`);
+      nodBar.set(s.nodMs / s.nodLimitMs, isActive('HEAD_NOD') ? 'bad' : 'warn');
+      card.light(s.t, isActive('HEAD_NOD') ? 'triggered' : s.nodMs > 0 ? 'building' : s.faceVisible ? 'ok' : 'idle');
+    },
+  };
+}
+
+function gazeCard(): CardView {
+  const card = new Card('gaze', 'Looking away');
+  const state = big('--');
+  const gazeText = small();
+  const gazeBar = new Bar([{ at: RULES.lookAwayGaze }]);
+  const timerText = small('0.0 s');
+  const timerBar = new Bar([]);
+  const level2 = timerBar.addMarker(0.6);
+  card.body.append(
+    state.element,
+    metricRow('Gaze off road score', gazeText, gazeBar),
+    metricRow('Away for', timerText, timerBar),
+    el('p', { className: 'mon-hint', text: `Away when gaze score passes ${RULES.lookAwayGaze} or yaw passes ${RULES.lookAwayYawDeg}\u00b0.` }),
+  );
+  return {
+    card,
+    update({ s, frame, isActive }) {
+      const face = frame.face;
+      gazeText.set(face ? fixed(face.gazeOff) : '--');
+      gazeBar.set(face ? face.gazeOff : 0, s.lookingAway ? 'warn' : 'ok');
+      state.set(!s.faceVisible ? 'NO FACE' : s.lookingAway ? 'AWAY' : 'ROAD');
+      state.tone(!s.faceVisible ? 'idle' : s.lookingAway ? 'warn' : 'ok');
+      timerText.set(`${formatSeconds(s.awayMs)} / ${formatSeconds(s.awayLimitMs)}`);
+      const max = s.awayLevel2LimitMs;
+      timerBar.moveMarker(level2, s.awayLimitMs / max);
+      timerBar.set(s.awayMs / max, isActive('LOOK_AWAY') ? 'bad' : 'warn');
+      card.light(s.t, isActive('LOOK_AWAY') ? 'triggered' : s.lookingAway ? 'building' : s.faceVisible ? 'ok' : 'idle');
+    },
+  };
+}
+
+function phoneCard(): CardView {
+  const card = new Card('phone', 'Phone use');
+  const score = big('--');
+  const found = big('NO');
+  const windowText = small('0.0 s');
+  const windowBar = new Bar([]);
+  const note = new TextSlot('mon-hint', '');
+  card.body.append(
+    el(
+      'div',
+      { className: 'mon-split' },
+      el('div', { className: 'mon-stat' }, el('span', { className: 'mon-label', text: 'Last score' }), score.element),
+      el('div', { className: 'mon-stat' }, el('span', { className: 'mon-label', text: 'Phone seen' }), found.element),
+    ),
+    metricRow('Seen in last 3 s', windowText, windowBar),
+    el('p', { className: 'mon-hint' }, note.element),
+  );
+  let heldScore = 0;
+  let heldUntil = 0;
+  return {
+    card,
+    update({ s, frame }) {
+      if (frame.phoneScore > 0) {
+        heldScore = frame.phoneScore;
+        heldUntil = s.t + 1200;
+      } else if (s.t > heldUntil) {
+        heldScore = 0;
+      }
+      score.set(frame.phoneAvailable ? (heldScore > 0 ? fixed(heldScore) : '--') : 'n/a');
+      const seen = heldScore > 0;
+      found.set(seen ? 'YES' : 'NO');
+      found.tone(seen ? 'bad' : 'ok');
+      windowText.set(`${formatSeconds(s.phoneMs)} / ${formatSeconds(s.phoneLimitMs)}`);
+      windowBar.set(s.phoneMs / s.phoneLimitMs, s.phoneActive ? 'bad' : 'warn');
+      note.set(frame.phoneAvailable ? 'Checked about six times a second' : 'The phone model is not loaded');
+      card.light(s.t, !frame.phoneAvailable ? 'idle' : s.phoneActive ? 'triggered' : s.phoneMs > 0 ? 'building' : 'ok');
+    },
+  };
+}
+
+function faceCard(): CardView {
+  const card = new Card('face', 'Face presence');
+  const state = big('--');
+  const lost = small('0 ms');
+  const bar = new Bar([]);
+  card.body.append(state.element, metricRow('Lost for', lost, bar));
+  return {
+    card,
+    update({ s, isActive }) {
+      state.set(s.faceVisible ? 'DETECTED' : 'LOST');
+      state.tone(s.faceVisible ? 'ok' : 'bad');
+      lost.set(`${formatSeconds(s.faceLostMs)} / ${formatSeconds(s.faceLostLimitMs)}`);
+      const triggered = isActive('NO_FACE') || isActive('CAMERA_BLOCKED');
+      bar.set(s.faceLostMs / s.faceLostLimitMs, triggered ? 'bad' : 'warn');
+      card.light(s.t, triggered ? 'triggered' : !s.faceVisible ? 'building' : 'ok');
+    },
+  };
+}
+
+function cameraCard(): CardView {
+  const card = new Card('camera', 'Camera quality');
+  const lum = big('--');
+  const bar = new Bar([{ at: LOW_LIGHT_MEAN / 255 }]);
+  const low = el('span', { className: 'mon-flag', text: 'LOW LIGHT' });
+  const blocked = el('span', { className: 'mon-flag', text: 'BLOCKED' });
+  card.body.append(
+    el('div', { className: 'mon-stat' }, el('span', { className: 'mon-label', text: 'Luminance (0 to 255)' }), lum.element),
+    bar.element,
+    el('div', { className: 'mon-flags' }, low, blocked),
+    el('p', { className: 'mon-hint', text: `Low light below ${LOW_LIGHT_MEAN}. Blocked when the frame is a flat, dark image (spread under ${BLOCKED_STD_DEV}).` }),
+  );
+  let lowOn = false;
+  let blockedOn = false;
+  return {
+    card,
+    update({ s, isActive }) {
+      lum.set(s.luminance === null ? '--' : String(Math.round(s.luminance)));
+      bar.set((s.luminance ?? 0) / 255, s.lowLight || s.blocked ? 'warn' : 'ok');
+      if (s.lowLight !== lowOn) {
+        lowOn = s.lowLight;
+        low.dataset.on = String(lowOn);
+      }
+      if (s.blocked !== blockedOn) {
+        blockedOn = s.blocked;
+        blocked.dataset.on = String(blockedOn);
+      }
+      const triggered = isActive('CAMERA_BLOCKED') || isActive('LOW_LIGHT');
+      card.light(s.t, s.luminance === null ? 'idle' : triggered ? 'triggered' : s.lowLight || s.blocked ? 'building' : 'ok');
+    },
+  };
+}
+
+function performanceCard(): CardView {
+  const card = new Card('performance', 'Performance');
+  const fps = big('--');
+  const avg = big('--');
+  const profile = small('--');
+  const delegate = small('--');
+  card.body.append(
+    el(
+      'div',
+      { className: 'mon-split' },
+      el('div', { className: 'mon-stat' }, el('span', { className: 'mon-label', text: 'Frames / s' }), fps.element),
+      el('div', { className: 'mon-stat' }, el('span', { className: 'mon-label', text: 'Avg ms / frame' }), avg.element),
+    ),
+    metricRow('Quality profile', profile),
+    metricRow('Delegate', delegate),
+  );
+  return {
+    card,
+    update({ s, frame, env }) {
+      fps.set(frame.fps > 0 ? frame.fps.toFixed(0) : '--');
+      avg.set(frame.processingMs > 0 ? frame.processingMs.toFixed(0) : '--');
+      profile.set(env.profile);
+      delegate.set(env.delegate);
+      const slow = frame.processingMs > 50 || env.profile === 'reduced';
+      card.light(s.t, frame.fps === 0 ? 'idle' : slow ? 'building' : 'ok');
+    },
+  };
+}
+
+/** Builds all detector cards in display order. The sparkline belongs to the blinks card. */
+export function createCards(spark: Sparkline): CardView[] {
+  return [
+    fatigueCard(),
+    eyesCard(),
+    blinkCard(spark),
+    microsleepCard(),
+    perclosCard(),
+    yawnCard(),
+    headCard(),
+    gazeCard(),
+    phoneCard(),
+    faceCard(),
+    cameraCard(),
+    performanceCard(),
+  ];
+}
