@@ -30,10 +30,26 @@ test('the dashboard sign in page renders', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'EyesOnRoad Fleet Dashboard' })).toBeVisible();
   await expect(page.getByLabel('Email')).toBeVisible();
   await expect(page.getByLabel('Password')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Email me a sign-in link' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Forgot password?' })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Create an account' }).click();
-  await expect(page.getByLabel('Full name')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Create account' })).toBeVisible();
+  // Accounts are created by administrators: there is no public sign up.
+  await expect(page.getByRole('button', { name: /create an account/i })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /sign up|create an account/i })).toHaveCount(0);
+  await expect(page.getByLabel('Full name')).toHaveCount(0);
+});
+
+test('the driver account screen asks for company code, Driver ID and PIN', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel(/I have read this and agree/).check();
+  await page.getByRole('button', { name: 'Accept and continue' }).click();
+  await page.getByRole('button', { name: 'Account', exact: true }).click();
+  // Without a backend the screen explains that accounts are unavailable; with one it shows the driver form.
+  const form = page.getByRole('heading', { name: 'Driver sign in' });
+  const local = page.getByText('Accounts are not available in this build.');
+  await expect(form.or(local)).toBeVisible();
+  await expect(page.getByRole('button', { name: /create an account/i })).toHaveCount(0);
 });
 
 test('an in-app browser sees a warning with a way out', async ({ browser }) => {
