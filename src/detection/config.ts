@@ -16,6 +16,8 @@ export const RULES = {
   blinkMaxMs: 400,
   /** Closures shorter than this are noise, not blinks. */
   blinkMinMs: 40,
+  /** A blink or eye closure stays flagged in live views for at least this long. */
+  blinkLatchMs: 400,
   eyesClosedMs: 1200,
   microsleepMs: 2000,
 

@@ -1,5 +1,6 @@
 import { isBlocked, isLowLight } from '../vision/frameQuality';
 import { COOLDOWN_MS, RULES, SENSITIVITY_FACTOR } from './config';
+import { createEngineDebugState, type EngineDebugState } from './debug';
 import { fatigueTarget } from './fatigueScore';
 import { Perclos } from './perclos';
 import { PhoneUseDetector } from './phoneUse';
@@ -55,6 +56,23 @@ const EVENT_WEIGHT: Partial<Record<DetectionEventType, number>> = {
 
 const SCORE_TIME_CONSTANT_MS = 4000;
 
+interface DebugInputs {
+  face: FrameSample['face'];
+  eyesClosed: boolean;
+  closedMs: number;
+  earThreshold: number;
+  marThreshold: number;
+  mouthOpen: boolean;
+  yawnMs: number;
+  nodMs: number;
+  away: boolean;
+  awayMs: number;
+  noFaceMs: number;
+  blockedMs: number;
+  blockedNow: boolean;
+  lowNow: boolean;
+}
+
 /**
  * Pure, deterministic detection state machine. It performs no I/O and reads no
  * clock: every time value comes from the sample timestamps.
@@ -83,6 +101,8 @@ export class DetectionEngine {
   private lowLightFired = false;
   private readonly blinks: number[] = [];
   private readonly yawns: number[] = [];
+  /** Yawn times kept for display; unlike `yawns` it is not cleared when fatigue fires. */
+  private readonly yawnLog: number[] = [];
   private readonly weighted: { t: number; weight: number }[] = [];
   private weightSum = 0;
 
@@ -93,6 +113,13 @@ export class DetectionEngine {
   private timeSum = 0;
   private alerts = 0;
   private latest: DetectionEvent | null = null;
+
+  private blinkTotal = 0;
+  private lastBlinkMs = 0;
+  private lastClosureMs = 0;
+  private blinkLatchUntil = Number.NEGATIVE_INFINITY;
+  private closedLatchUntil = Number.NEGATIVE_INFINITY;
+  private readonly dbg: EngineDebugState = createEngineDebugState();
 
   private started: DetectionEvent[] | null = null;
   private ended: DetectionEvent[] | null = null;
@@ -131,9 +158,17 @@ export class DetectionEngine {
     // Eyes closed, blinks, microsleep.
     const earThreshold = Math.max(this.baseline.earOpen * RULES.earCloseRatio, RULES.earFloor);
     const eyesClosed = face !== null && face.ear < earThreshold;
+    const wasClosed = this.closed.onset !== null;
     const closedMs = this.closed.update(t, eyesClosed);
     const episode = this.closed.endedDurationMs;
-    if (episode >= RULES.blinkMinMs && episode < RULES.blinkMaxMs) this.blinks.push(t);
+    if (wasClosed && this.closed.onset === null) this.lastClosureMs = episode;
+    if (eyesClosed) this.closedLatchUntil = t + RULES.blinkLatchMs;
+    if (episode >= RULES.blinkMinMs && episode < RULES.blinkMaxMs) {
+      this.blinks.push(t);
+      this.blinkTotal += 1;
+      this.lastBlinkMs = episode;
+      this.blinkLatchUntil = t + RULES.blinkLatchMs;
+    }
     this.perclos.add(t, eyesClosed);
 
     if (closedMs >= RULES.microsleepMs * f) {
@@ -153,6 +188,7 @@ export class DetectionEngine {
     const yawnMs = this.yawn.update(t, mouthOpen);
     if (this.drive('YAWN', t, yawnMs >= RULES.yawnMs * f ? 0 : null, this.yawn, sample)) {
       this.yawns.push(t);
+      this.yawnLog.push(t);
     }
 
     // Head nod. The sign of pitch from the transformation matrix is not verified
@@ -193,6 +229,22 @@ export class DetectionEngine {
     this.evaluateFatigue(t, sample);
 
     this.updateScore(t, dt);
+    this.captureDebug(t, {
+      face,
+      eyesClosed,
+      closedMs,
+      earThreshold,
+      marThreshold,
+      mouthOpen,
+      yawnMs,
+      nodMs,
+      away,
+      awayMs,
+      noFaceMs,
+      blockedMs,
+      blockedNow,
+      lowNow,
+    });
 
     if (!this.started && !this.ended) return NO_UPDATE;
     return { started: this.started ?? NO_EVENTS, ended: this.ended ?? NO_EVENTS };
@@ -240,6 +292,19 @@ export class DetectionEngine {
     };
   }
 
+  /** True while an event of this type is open. */
+  isActive(type: DetectionEventType): boolean {
+    return this.active.has(type);
+  }
+
+  /**
+   * Live detector values for a monitoring view. The same object is returned and
+   * refreshed on every update, so nothing is allocated per frame.
+   */
+  getDebugState(): Readonly<EngineDebugState> {
+    return this.dbg;
+  }
+
   summary(): TripSummary {
     return {
       fatigueMax: Math.round(this.scoreMax),
@@ -255,6 +320,60 @@ export class DetectionEngine {
     const coverage = Math.min(RULES.blinkWindowMs, this.perclos.coverageMs());
     if (coverage < RULES.blinkRateWarmupMs) return null;
     return (this.blinks.length * 60_000) / coverage;
+  }
+
+  private captureDebug(t: number, v: DebugInputs): void {
+    const d = this.dbg;
+    const f = this.factor;
+    const face = v.face;
+    d.t = t;
+    d.faceVisible = face !== null;
+    d.earThreshold = v.earThreshold;
+    d.eyesClosed = v.eyesClosed;
+    d.eyesClosedLatched = t < this.closedLatchUntil;
+    d.closedMs = v.closedMs;
+    d.lastClosureMs = this.lastClosureMs;
+    d.eyesClosedLimitMs = RULES.eyesClosedMs * f;
+    d.microsleepLimitMs = RULES.microsleepMs * f;
+    d.blinkCount = this.blinkTotal;
+    d.blinkRate = this.blinkRate(t);
+    d.blinkLatched = t < this.blinkLatchUntil;
+    d.lastBlinkMs = this.lastBlinkMs;
+    d.perclos = this.perclos.value();
+    d.perclosWarm = this.perclos.coverageMs() >= RULES.perclosWarmupMs;
+
+    d.marThreshold = v.marThreshold;
+    d.mouthOpen = v.mouthOpen;
+    d.yawnMs = v.yawnMs;
+    d.yawnLimitMs = RULES.yawnMs * f;
+    const yawnCutoff = t - RULES.yawnWindowMs;
+    while (this.yawnLog.length > 0 && (this.yawnLog[0] ?? t) < yawnCutoff) this.yawnLog.shift();
+    d.yawnsRecent = this.yawnLog.length;
+
+    d.yawDelta = face ? face.yaw - this.baseline.yaw : 0;
+    d.pitchDelta = face ? face.pitch - this.baseline.pitch : 0;
+    d.nodMs = v.nodMs;
+    d.nodLimitMs = RULES.nodMs * f;
+
+    d.lookingAway = v.away;
+    d.awayMs = v.awayMs;
+    d.awayLimitMs = RULES.lookAwayMs * f;
+    d.awayLevel2LimitMs = RULES.lookAwayLevel2Ms * f;
+
+    d.phoneMs = this.phone.detectedMs(t);
+    d.phoneLimitMs = RULES.phoneMs * f;
+    d.phoneActive = this.active.has('PHONE_USE');
+
+    d.faceLostMs = Math.max(v.noFaceMs, v.blockedMs);
+    d.faceLostLimitMs = RULES.noFaceMs * f;
+    d.luminance = this.lastLight ? this.lastLight.mean : null;
+    d.lowLight = v.lowNow;
+    d.blocked = v.blockedNow;
+
+    d.fatigueScore = this.score;
+    let maxLevel = 0;
+    for (const { event } of this.active.values()) maxLevel = Math.max(maxLevel, event.level);
+    d.maxLevel = maxLevel;
   }
 
   private evaluateFatigue(t: number, sample: FrameSample): void {
