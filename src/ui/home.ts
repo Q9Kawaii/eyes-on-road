@@ -6,13 +6,17 @@ export const homeScreen: ScreenFactory = (ctx) => {
   const pills = statusPills(ctx);
   const summary = el('p');
   const render = () => {
-    const { account, baseline } = ctx.store.state;
+    const { account, baseline, baselineOutdated } = ctx.store.state;
     const who = account.signedIn
       ? account.companyId
         ? 'Signed in. Trip summaries are shared with your company.'
         : 'Signed in. Join a company to share trip summaries.'
       : 'Using the app on this device only.';
-    const calibration = baseline ? 'Calibrated for you.' : 'You will calibrate before your first trip.';
+    const calibration = baseline
+      ? 'Calibrated for you.'
+      : baselineOutdated
+        ? 'The app was improved, so your calibration needs to be repeated before your next trip.'
+        : 'You will calibrate before your first trip.';
     summary.textContent = `${who} ${calibration}`;
   };
   render();

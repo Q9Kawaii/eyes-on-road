@@ -1,5 +1,5 @@
 import type { Baseline } from '../detection/types';
-import { getDb, type AppSettings, type LocalProfile, type StoredBaseline } from './db';
+import { BASELINE_VERSION, getDb, type AppSettings, type LocalProfile, type StoredBaseline } from './db';
 
 export const DEFAULT_SETTINGS: AppSettings = {
   sensitivity: 'medium',
@@ -25,13 +25,30 @@ export async function saveSettings(patch: Partial<AppSettings>): Promise<AppSett
   return next;
 }
 
-export async function loadBaseline(): Promise<StoredBaseline | null> {
+export interface BaselineLookup {
+  /** The stored baseline, or null when there is none or it is too old to be used. */
+  baseline: StoredBaseline | null;
+  /** True when a baseline exists but was made with an older schema, so a new calibration is needed. */
+  outdated: boolean;
+}
+
+export function isBaselineCurrent(stored: StoredBaseline): boolean {
+  return (stored.version ?? 1) >= BASELINE_VERSION;
+}
+
+export async function lookupBaseline(): Promise<BaselineLookup> {
   const stored = (await (await getDb()).get('settings', 'baseline')) as StoredBaseline | undefined;
-  return stored ?? null;
+  if (!stored) return { baseline: null, outdated: false };
+  return isBaselineCurrent(stored) ? { baseline: stored, outdated: false } : { baseline: null, outdated: true };
+}
+
+/** An outdated baseline is treated as missing, so the app asks for a new calibration. */
+export async function loadBaseline(): Promise<StoredBaseline | null> {
+  return (await lookupBaseline()).baseline;
 }
 
 export async function saveBaseline(baseline: Baseline, now: Date = new Date()): Promise<void> {
-  const value: StoredBaseline = { baseline, calibratedAt: now.toISOString() };
+  const value: StoredBaseline = { baseline, version: BASELINE_VERSION, calibratedAt: now.toISOString() };
   await (await getDb()).put('settings', value, 'baseline');
 }
 

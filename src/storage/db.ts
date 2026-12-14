@@ -14,8 +14,16 @@ export interface AppSettings {
   cameraDeviceId: string | null;
 }
 
+/**
+ * Version of the calibration baseline. Raise it when the measurements change in a way that
+ * makes older baselines inaccurate. Version 2 follows the move to 320 px analysis frames.
+ */
+export const BASELINE_VERSION = 2;
+
 export interface StoredBaseline {
   baseline: Baseline;
+  /** Baseline schema version. Records written before versioning have none and count as version 1. */
+  version?: number;
   /** ISO 8601 timestamp of the calibration. */
   calibratedAt: string;
 }

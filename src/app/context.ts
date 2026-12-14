@@ -3,7 +3,7 @@ import { Flash } from '../alerts/flash';
 import { Haptics } from '../alerts/haptics';
 import { Voice } from '../alerts/voice';
 import { createOutboxStorage } from '../storage/outboxStore';
-import { clearBaseline, loadBaseline, loadProfile, loadSettings, saveBaseline, saveProfile, saveSettings } from '../storage/settings';
+import { clearBaseline, loadProfile, lookupBaseline, loadSettings, saveBaseline, saveProfile, saveSettings } from '../storage/settings';
 import type { AppSettings, LocalProfile } from '../storage/db';
 import { AuthService } from '../sync/auth';
 import { Outbox } from '../sync/outbox';
@@ -93,7 +93,7 @@ export function createContext(router: Router): AppContext {
     },
     async storeBaseline(baseline) {
       await saveBaseline(baseline);
-      store.set({ baseline: await loadBaseline() });
+      store.set({ baseline: (await lookupBaseline()).baseline, baselineOutdated: false });
     },
     async signOut() {
       await outbox?.clear();
@@ -101,11 +101,11 @@ export function createContext(router: Router): AppContext {
     },
     async resetBaseline() {
       await clearBaseline();
-      store.set({ baseline: null });
+      store.set({ baseline: null, baselineOutdated: false });
     },
     async reload() {
-      const [settings, profile, baseline] = await Promise.all([loadSettings(), loadProfile(), loadBaseline()]);
-      store.set({ settings, profile, baseline, loaded: true });
+      const [settings, profile, lookup] = await Promise.all([loadSettings(), loadProfile(), lookupBaseline()]);
+      store.set({ settings, profile, baseline: lookup.baseline, baselineOutdated: lookup.outdated, loaded: true });
     },
     syncEnabled: () => outbox !== null && store.state.account.signedIn,
   };

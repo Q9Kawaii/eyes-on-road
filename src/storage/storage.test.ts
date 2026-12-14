@@ -2,13 +2,14 @@ import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { DetectionEvent } from '../detection/types';
-import { closeDb, type TripRecord } from './db';
+import { BASELINE_VERSION, closeDb, getDb, type StoredBaseline, type TripRecord } from './db';
 import { deleteAllLocalData, exportFileName, exportLocalData } from './dataExport';
 import {
   CONSENT_VERSION,
   DEFAULT_SETTINGS,
   hasValidConsent,
   loadBaseline,
+  lookupBaseline,
   loadProfile,
   loadSettings,
   recordConsent,
@@ -54,7 +55,22 @@ describe('settings', () => {
     expect(await loadBaseline()).toBeNull();
     const baseline = { earOpen: 0.3, marRest: 0.1, pitch: 2, yaw: 1 };
     await saveBaseline(baseline, new Date('2026-01-01T00:00:00Z'));
-    expect(await loadBaseline()).toEqual({ baseline, calibratedAt: '2026-01-01T00:00:00.000Z' });
+    expect(await loadBaseline()).toEqual({ baseline, version: BASELINE_VERSION, calibratedAt: '2026-01-01T00:00:00.000Z' });
+  });
+
+  it('treats a baseline without a version as outdated and asks for a new calibration', async () => {
+    const legacy: StoredBaseline = { baseline: { earOpen: 0.3, marRest: 0.1, pitch: 2, yaw: 1 }, calibratedAt: '2025-12-01T00:00:00.000Z' };
+    await (await getDb()).put('settings', legacy, 'baseline');
+    expect(await loadBaseline()).toBeNull();
+    expect(await lookupBaseline()).toEqual({ baseline: null, outdated: true });
+  });
+
+  it('treats a baseline from an older version as outdated and accepts the current one', async () => {
+    const baseline = { earOpen: 0.3, marRest: 0.1, pitch: 2, yaw: 1 };
+    await (await getDb()).put('settings', { baseline, version: BASELINE_VERSION - 1, calibratedAt: '2026-01-01T00:00:00.000Z' }, 'baseline');
+    expect((await lookupBaseline()).outdated).toBe(true);
+    await saveBaseline(baseline);
+    expect(await lookupBaseline()).toMatchObject({ outdated: false, baseline: { version: BASELINE_VERSION } });
   });
 });
 

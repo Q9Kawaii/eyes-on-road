@@ -20,6 +20,12 @@ export const calibrateScreen: ScreenFactory = (ctx) => {
     className: 'lead',
     text: 'Sit as you normally drive. Look at the road normally, with your eyes open naturally.',
   });
+  const outdatedNote = ctx.store.state.baselineOutdated
+    ? el('p', {
+        className: 'muted',
+        text: 'Your earlier calibration was made with an older version of the detector, so it was set aside. A new one takes 10 seconds.',
+      })
+    : null;
   const countdown = el('p', { className: 'countdown', attrs: { role: 'timer', 'aria-live': 'off' } });
   const bar = el('progress', { attrs: { max: '100', value: '0', 'aria-label': 'Calibration progress' } });
   const message = el('p', { className: 'error-text', attrs: { role: 'alert' } });
@@ -83,7 +89,7 @@ export const calibrateScreen: ScreenFactory = (ctx) => {
   runtime.mount(frame, true);
   showIdle();
 
-  const element = page('Calibration', frame, instruction, countdown, bar, message, actions);
+  const element = page('Calibration', frame, instruction, outdatedNote, countdown, bar, message, actions);
   return {
     element,
     dispose: () => {

@@ -8,6 +8,8 @@ export interface AppState {
   settings: AppSettings;
   profile: LocalProfile;
   baseline: StoredBaseline | null;
+  /** True when the stored calibration is from an older version and was discarded. */
+  baselineOutdated: boolean;
   account: AccountState;
   online: boolean;
   /** Rows waiting to be synchronised. */
@@ -21,6 +23,7 @@ export const INITIAL_STATE: AppState = {
   settings: DEFAULT_SETTINGS,
   profile: EMPTY_PROFILE,
   baseline: null,
+  baselineOutdated: false,
   account: SIGNED_OUT,
   online: true,
   pendingSync: 0,
