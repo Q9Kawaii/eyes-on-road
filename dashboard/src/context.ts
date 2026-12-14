@@ -1,6 +1,7 @@
 import type { AccessLevel } from '../../src/sync/access';
 import { isStaff } from '../../src/sync/access';
 import type { AdminApi } from '../../src/sync/adminApi';
+import type { AlertSettingsApi } from '../../src/sync/alertSettings';
 import type { AuthService } from '../../src/sync/auth';
 import type { CompanySummary, FleetApi } from './data/api';
 import type { FleetData, RangeDays } from './data/fleetData';
@@ -22,6 +23,7 @@ export interface DashContext {
   auth: AuthService;
   api: FleetApi;
   admin: AdminApi;
+  alertSettings: AlertSettingsApi;
   data: FleetData;
   scope: Scope;
   access(): AccessLevel;

@@ -1059,3 +1059,32 @@ body {
     animation: none;
   }
 }
+
+/* Alert settings card */
+
+.dash .stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.dash .check-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 40px;
+  font-size: var(--text-sm);
+}
+
+.dash .check-row input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  accent-color: var(--color-accent);
+}
+
+.dash input[type='range'] {
+  padding: 0;
+  max-width: 24rem;
+  accent-color: var(--color-accent);
+}

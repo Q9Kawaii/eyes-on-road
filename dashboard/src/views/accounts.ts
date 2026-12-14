@@ -4,6 +4,7 @@ import { button, el, field, formatDateTime, input } from '../../../src/ui/dom';
 import { displayName } from '../analytics/metrics';
 import { canSeeFleet, type DashContext, type ViewFactory } from '../context';
 import { canAddDrivers, canToggleActive } from '../permissions';
+import { hrefFor } from '../router';
 import { jumpToForm, loadInto, notice, pageHead } from '../ui/components';
 import { errorText } from '../ui/errors';
 import { copyableValue, credentialsPanel } from '../ui/secrets';
@@ -177,5 +178,6 @@ function rowActions(ctx: DashContext, driver: DbProfile, companyCode: string, re
       (error: unknown) => toast(notice(errorText(error), 'error')),
     );
   }, 'button-secondary');
-  return el('span', { className: 'toolbar' }, reset, toggle);
+  const alerts = el('a', { className: 'button button-secondary', text: 'Alert settings', attrs: { href: hrefFor({ name: 'driver', param: driver.id }), 'aria-label': `Alert settings of ${name}` } });
+  return el('span', { className: 'toolbar' }, alerts, reset, toggle);
 }

@@ -34,7 +34,7 @@ export const settingsScreen: ScreenFactory = (ctx) => {
   });
   camera.addEventListener('change', () => void ctx.updateSettings({ cameraDeviceId: camera.value || null }));
 
-  const test = button('Test alert', () => {
+  const test = button('Test alarm', () => {
     ctx.alarm.setVolume(ctx.store.state.settings.volume);
     void ctx.alarm.testTone().then((ok) => {
       status.textContent = ok ? 'Test tone played.' : 'Audio could not be started. Check the volume and silent mode.';

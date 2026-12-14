@@ -1,5 +1,6 @@
 import { resolveAccess, type AccessLevel } from '../../src/sync/access';
 import { AdminApi } from '../../src/sync/adminApi';
+import { AlertSettingsApi } from '../../src/sync/alertSettings';
 import { AuthService, readRedirectError, type AccountState } from '../../src/sync/auth';
 import { getSupabase } from '../../src/sync/supabase';
 import { button, el, replace } from '../../src/ui/dom';
@@ -114,6 +115,7 @@ export function startDashboard(root: HTMLElement): void {
     auth,
     api: api as FleetApi,
     admin: new AdminApi(client),
+    alertSettings: new AlertSettingsApi(client),
     data,
     scope,
     access: level,

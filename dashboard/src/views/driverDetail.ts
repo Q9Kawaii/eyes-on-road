@@ -1,6 +1,7 @@
 import { el } from '../../../src/ui/dom';
 import { displayName, statsFor } from '../analytics/metrics';
 import { canSeeFleet, type ViewFactory } from '../context';
+import { alertSettingsCard } from './alertSettings';
 import { hrefFor } from '../router';
 import { backLink, formatHours, kpi, loadInto, notice, pageHead, riskBadge } from '../ui/components';
 import { eventsTable } from '../ui/eventsTable';
@@ -50,6 +51,7 @@ export const driverDetailView: ViewFactory = (ctx, route) => {
           kpi('Phone use events', String(stats.phoneUse)),
           kpi('Fatigue average / max', `${stats.fatigueAvg.toFixed(0)} / ${stats.fatigueMax}`),
         ),
+        member && member.role === 'driver' ? alertSettingsCard(ctx, driverId, name) : null,
         el('div', { className: 'grid grid-two' }, trendPanel(trips, events, days, 'Alerts per hour by day'), breakdownPanel(events, 'Alerts by type')),
         el('section', { className: 'panel' }, el('h2', { text: 'Trips' }), tripsTable(trips, `Trips of ${name}`)),
         el(
