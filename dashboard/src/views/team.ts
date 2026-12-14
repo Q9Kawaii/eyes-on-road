@@ -3,7 +3,7 @@ import { validateEmail } from '../../../src/sync/auth';
 import { button, el, field, formatDateTime, input } from '../../../src/ui/dom';
 import { displayName } from '../analytics/metrics';
 import { canSeeFleet, type DashContext, type ViewFactory } from '../context';
-import { assignableRoles, canToggleActive, creatableStaffRoles, roleLabel } from '../permissions';
+import { assignableRoles, canRemoveStaff, canToggleActive, creatableStaffRoles, roleLabel } from '../permissions';
 import { jumpToForm, loadInto, notice, pageHead } from '../ui/components';
 import { errorText } from '../ui/errors';
 import { copyableValue, credentialsPanel } from '../ui/secrets';
@@ -63,6 +63,7 @@ function addStaffForm(ctx: DashContext, companyId: string, reload: () => void, t
     event.preventDefault();
     const invalid = validateEmail(email.value) ?? (fullName.value.trim() ? null : 'Enter the full name.');
     if (invalid) return toast(notice(invalid, 'error'));
+    if (email.value.trim().toLowerCase() === (ctx.auth.state.email ?? '').toLowerCase()) return toast(notice('This is your own email. Your account cannot be added to a company.', 'error'));
     submit.disabled = true;
     ctx.admin
       .createStaff({
@@ -142,11 +143,27 @@ export const teamView: ViewFactory = (ctx) => {
               label: 'Actions',
               sortValue: () => 0,
               render: (m) => {
-                if (!canToggleActive(ctx.access(), ctx.auth.state.userId, { id: m.id, role: m.role })) return '';
-                return button(m.active ? 'Deactivate' : 'Reactivate', () => {
-                  if (m.active && !confirm(`Deactivate ${displayName(m)}? They can no longer sign in.`)) return;
-                  ctx.admin.setActive(m.id, !m.active).then(load, (error: unknown) => toast(notice(errorText(error), 'error')));
-                }, 'button-secondary');
+                const toggle = canToggleActive(ctx.access(), ctx.auth.state.userId, { id: m.id, role: m.role })
+                  ? button(m.active ? 'Deactivate' : 'Reactivate', () => {
+                      if (m.active && !confirm(`Deactivate ${displayName(m)}? They can no longer sign in.`)) return;
+                      ctx.admin.setActive(m.id, !m.active).then(load, (error: unknown) => toast(notice(errorText(error), 'error')));
+                    }, 'button-secondary')
+                  : null;
+                const remove = canRemoveStaff(ctx.access(), ctx.auth.state.userId, { id: m.id, role: m.role })
+                  ? button('Remove', () => {
+                      const where = company ? ` from ${company.name}` : '';
+                      if (!confirm(`Remove ${displayName(m)}${where}? They lose access to the company, but their account remains.`)) return;
+                      ctx.admin.removeMember(m.id).then(
+                        () => {
+                          ctx.data.invalidate();
+                          load();
+                          toast(notice(`${displayName(m)} was removed${where}.`, 'info'));
+                        },
+                        (error: unknown) => toast(notice(errorText(error), 'error')),
+                      );
+                    }, 'button-secondary')
+                  : null;
+                return toggle || remove ? el('span', { className: 'toolbar' }, toggle, remove) : '';
               },
             },
           ],

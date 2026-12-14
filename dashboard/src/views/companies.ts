@@ -68,6 +68,7 @@ export const companiesView: ViewFactory = (ctx) => {
       event.preventDefault();
       const invalid = validateEmail(email.value) ?? (fullName.value.trim() ? null : 'Enter the full name.');
       if (invalid) return toast(notice(invalid, 'error'));
+      if (email.value.trim().toLowerCase() === (ctx.auth.state.email ?? '').toLowerCase()) return toast(notice('This is your own email. The platform owner account cannot be added to a company.', 'error'));
       submit.disabled = true;
       ctx.admin
         .createStaff({ companyId: company.value, email: email.value.trim(), fullName: fullName.value.trim(), role: 'admin', ...(password.value ? { password: password.value } : {}) })
