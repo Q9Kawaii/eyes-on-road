@@ -1,5 +1,5 @@
 import type { MonitorEnvironment } from '../../app/monitorFeed';
-import { CADENCE, RULES } from '../../detection/config';
+import { CADENCE, MOUNT, RULES } from '../../detection/config';
 import type { DebugFrame, EngineDebugState } from '../../detection/debug';
 import type { DetectionEventType } from '../../detection/types';
 import { NORMAL_BLINK_MAX, NORMAL_BLINK_MIN } from '../../detection/fatigueScore';
@@ -373,6 +373,47 @@ function faceCard(): CardView {
   };
 }
 
+function standCard(): CardView {
+  const card = new Card('stand', 'Stand');
+  const state = big('--');
+  const angle = small('--');
+  const bar = new Bar([{ at: 1 }]);
+  const note = new TextSlot('mon-hint', '');
+  card.body.append(
+    state.element,
+    metricRow('Angle from reference', angle, bar),
+    el('p', { className: 'mon-hint' }, note.element),
+  );
+  return {
+    card,
+    update({ s, env, isActive }) {
+      const mount = env.mount;
+      if (!mount || mount.status === 'unavailable') {
+        state.set('--');
+        state.tone('idle');
+        angle.set('--');
+        bar.set(0, 'warn');
+        note.set('Motion sensors not available');
+        card.light(s.t, 'idle');
+        return;
+      }
+      const removed = mount.status === 'removed' || isActive('DEVICE_REMOVED');
+      state.set(removed ? 'REMOVED' : mount.status === 'mounted' ? 'IN STAND' : 'MEASURING');
+      state.tone(removed ? 'bad' : mount.status === 'mounted' ? 'ok' : 'idle');
+      angle.set(mount.angleDeg === null ? '--' : `${mount.angleDeg.toFixed(0)}° / ${MOUNT.removedAngleDeg}°`);
+      bar.set(mount.angleDeg === null ? 0 : mount.angleDeg / MOUNT.removedAngleDeg, removed ? 'bad' : 'warn');
+      note.set(
+        removed
+          ? `The phone is out of its stand. It clears after it stays within ${MOUNT.restoredAngleDeg}° for ${MOUNT.restoredHoldMs / 1000} s.`
+          : mount.status === 'calibrating'
+            ? 'Taking the reference orientation. Keep the phone still.'
+            : `Removed when tilted more than ${MOUNT.removedAngleDeg}° for ${MOUNT.removedHoldMs / 1000} s, or when handled.`,
+      );
+      card.light(s.t, removed ? 'triggered' : mount.status === 'mounted' ? 'ok' : 'building');
+    },
+  };
+}
+
 function cameraCard(): CardView {
   const card = new Card('camera', 'Camera quality');
   const lum = big('--');
@@ -458,6 +499,7 @@ export function createCards(spark: Sparkline): CardView[] {
     gazeCard(),
     phoneCard(),
     faceCard(),
+    standCard(),
     cameraCard(),
     performanceCard(),
   ];
