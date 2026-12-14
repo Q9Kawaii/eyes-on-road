@@ -43,6 +43,14 @@ The driver opens the app, then Account, and enters the company code, Driver ID a
 
 The Team page lists employers and managers. Employers add managers by email, optionally with a temporary password that is shown once. Employers change roles between manager and driver. Only the platform owner assigns the employer role. Nobody changes their own role or status. Deactivating a manager blocks their sign in.
 
+### Removing staff
+
+Remove detaches an employer or manager from the company. A confirmation names the person and the company. They lose access, but their sign-in account remains and can be added again later. The platform owner may remove any employer or manager; an employer may remove managers of their own company. Nobody removes themselves, and the last employer of a company can only be removed by the platform owner. Drivers are never removed, because their trip history must stay; use Deactivate instead.
+
+### The owner account
+
+The platform owner account never belongs to a company. Adding the owner's email, or your own email, as a team member or employer is refused, and the database enforces the same rule.
+
 ## Pages
 
 - Companies (platform owner): list, create, activate and deactivate, add employer.

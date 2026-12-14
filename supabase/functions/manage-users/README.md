@@ -12,8 +12,9 @@ All requests are `POST` with a JSON body and the signed-in user's `Authorization
 | `create_driver` | optional `companyId`, `driverCode`, `fullName`, `pin` (6 to 12 digits) | Platform owner, or employer or manager of the company. |
 | `reset_driver_pin` | `userId`, `pin` | Same as `create_driver`, for a driver of that company. |
 | `set_active` | `userId`, `active` | Employer over managers and drivers, manager over drivers, platform owner over anyone but themselves. Bans or unbans the sign-in. |
+| `remove_member` | `userId` | Platform owner over any employer or manager but themselves; employer over managers of their company. The last employer only by the owner. Drivers are rejected (use `set_active`). Sets `company_id` to null; the auth account stays. |
 
-There is deliberately no delete action. Deactivate instead.
+`create_staff` returns 409 with code `platform_owner` for owner emails and `self` for the caller's own email. There is deliberately no delete action for accounts. Deactivate instead.
 
 Responses are JSON. Success returns `userId` (and `temporaryPassword` once, when one was generated). Errors return `{ "error": "message", "code": "..." }` with status 400, 401, 403, 404, 409, 413, 429 or 500.
 

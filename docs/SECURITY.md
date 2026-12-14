@@ -35,7 +35,7 @@ The client uses only the public key. No service key is shipped.
 Creating users needs the service role key, so it lives in the `manage-users` edge function and never in the browser. The trust boundary is the function:
 
 - It validates the caller's token with the auth service, then reads the caller's profile and the owner list itself. Nothing the client sends about its own role is trusted.
-- Permissions are checked per action: the owner may add employers and managers anywhere, employers add managers in their company, managers and employers add drivers in their company, and nobody changes their own status. There is no delete action.
+- Permissions are checked per action: the owner may add employers and managers anywhere, employers add managers in their company, managers and employers add drivers in their company, and nobody changes their own status. There is no delete action. `remove_member` detaches an employer or manager from a company (the account remains); the last employer can only be removed by the owner, and drivers are deactivated instead. Emails listed in `platform_admins`, and the caller's own email, are refused by `create_staff`, and a trigger on `profiles` keeps owner accounts out of every company.
 - Input is validated strictly (identifiers, email shape, PIN of 6 to 12 digits, field lengths), the body is limited to 8 KB, and CORS allows only the production site and `http://localhost:5173`.
 - Errors are JSON with proper status codes. Logs hold the kind of failure only, never request bodies, PINs or passwords. Generated temporary passwords are returned once in the response and are not stored.
 - Requests are limited to 30 per minute per caller, counted per function instance. It is a brake, not a global quota.
