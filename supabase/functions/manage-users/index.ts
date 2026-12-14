@@ -197,6 +197,9 @@ async function resetDriverPin(ctx: Context, req: Extract<Request, { action: 'res
   if (!canManageDrivers(ctx.caller, target.company_id)) throw new HttpError(403, 'forbidden', 'You may not change this driver.');
   const result = await ctx.admin.auth.admin.updateUserById(req.userId, { password: req.pin });
   if (result.error) throw new HttpError(500, 'internal', 'The PIN could not be changed.');
+  // Sign the driver out everywhere so the old PIN's sessions end too (for example a lost phone).
+  const revoke = await ctx.admin.rpc('revoke_user_sessions', { target: req.userId });
+  if (revoke.error) console.error('manage-users session revoke failed');
   return { userId: req.userId };
 }
 
