@@ -120,10 +120,10 @@ describe('engine debug state', () => {
   it('reports head deviation, away and nod timers', () => {
     const { engine, run } = setup();
     run(300, face());
-    run(600, face({ yaw: 40, pitch: -20 }));
+    run(600, face({ yaw: 40, pitch: -25 }));
     const state = engine.getDebugState();
     expect(state.yawDelta).toBe(40);
-    expect(state.pitchDelta).toBe(-20);
+    expect(state.pitchDelta).toBe(-25);
     expect(state.lookingAway).toBe(true);
     expect(state.awayMs).toBeGreaterThan(500);
     expect(state.nodMs).toBeGreaterThan(500);

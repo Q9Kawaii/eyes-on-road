@@ -1,11 +1,13 @@
+import { CADENCE, RULES } from './config';
+
 /** Length of the look-back window. */
-export const PHONE_WINDOW_MS = 3000;
+export const PHONE_WINDOW_MS = RULES.phoneWindowMs;
 /** Detected time required inside the window to declare phone use (medium sensitivity). */
-export const PHONE_REQUIRED_MS = 1500;
-/** Longest span a single detector result is assumed to remain valid. */
-export const PHONE_MAX_HOLD_MS = 600;
+export const PHONE_REQUIRED_MS = RULES.phoneMs;
+/** Longest span a single detector result is assumed to remain valid: a little over one check interval. */
+export const PHONE_MAX_HOLD_MS = Math.round(CADENCE.phoneEveryMs * 1.3);
 /** Phone use is considered over once no phone has been seen for this long. */
-export const PHONE_RELEASE_MS = 1500;
+export const PHONE_RELEASE_MS = 2000;
 
 interface Entry {
   t: number;
@@ -13,8 +15,8 @@ interface Entry {
 }
 
 /**
- * Decides phone use from sparse detector results (the detector runs every Nth
- * frame). Each result is held until the next one, capped at PHONE_MAX_HOLD_MS,
+ * Decides phone use from sparse detector results (the detector runs about
+ * every 700 ms). Each result is held until the next one, capped at PHONE_MAX_HOLD_MS,
  * and positive time inside the sliding window is accumulated. Once active, the
  * state is held until the phone has been absent for PHONE_RELEASE_MS.
  */

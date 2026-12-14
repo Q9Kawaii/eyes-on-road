@@ -130,12 +130,12 @@ export class DetectionEngine {
     this.createId = options.createId ?? (() => crypto.randomUUID());
     this.epochOffsetMs = options.epochOffsetMs ?? null;
     this.factor = SENSITIVITY_FACTOR[options.sensitivity ?? 'medium'];
-    this.phone = new PhoneUseDetector(RULES.phoneMs * this.factor);
+    this.phone = new PhoneUseDetector(RULES.phoneMs * this.factor, RULES.phoneWindowMs);
   }
 
   setSensitivity(sensitivity: Sensitivity): void {
     this.factor = SENSITIVITY_FACTOR[sensitivity];
-    this.phone = new PhoneUseDetector(RULES.phoneMs * this.factor);
+    this.phone = new PhoneUseDetector(RULES.phoneMs * this.factor, RULES.phoneWindowMs);
   }
 
   /** Processes one frame and reports events that started or ended. */

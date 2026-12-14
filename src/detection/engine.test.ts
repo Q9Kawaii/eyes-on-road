@@ -87,9 +87,9 @@ describe('eyes closed, blinks and microsleep', () => {
     expect(h.engine.getStatus().blinkRate).toBeGreaterThan(0);
   });
 
-  it('fires EYES_CLOSED at 1.2 s with level 2 and finalises duration', () => {
+  it('fires EYES_CLOSED at 1.8 s with level 2 and finalises duration', () => {
     const h = harness();
-    h.run(1100, face({ ear: 0.1 }));
+    h.run(1700, face({ ear: 0.1 }));
     expect(h.started).toHaveLength(0);
     h.run(300, face({ ear: 0.1 }));
     expect(types(h.started)).toEqual(['EYES_CLOSED']);
@@ -98,26 +98,26 @@ describe('eyes closed, blinks and microsleep', () => {
     h.run(500, face());
     const ended = h.ended.find((e) => e.type === 'EYES_CLOSED');
     expect(ended?.id).toBe(h.started[0]?.id);
-    expect(ended?.durationMs).toBeGreaterThan(1300);
-    expect(ended?.durationMs).toBeLessThan(2000);
+    expect(ended?.durationMs).toBeGreaterThan(1800);
+    expect(ended?.durationMs).toBeLessThan(2500);
   });
 
-  it('converts to MICROSLEEP (level 3) at 2.0 s', () => {
+  it('converts to MICROSLEEP (level 3) at 2.5 s', () => {
     const h = harness();
-    h.run(2200, face({ ear: 0.1 }));
+    h.run(2700, face({ ear: 0.1 }));
     expect(types(h.started)).toEqual(['EYES_CLOSED', 'MICROSLEEP']);
     expect(h.started[1]?.level).toBe(3);
     expect(types(h.ended)).toEqual(['EYES_CLOSED']);
     h.run(300, face());
     expect(types(h.ended)).toEqual(['EYES_CLOSED', 'MICROSLEEP']);
-    expect(h.ended[1]?.durationMs).toBeGreaterThan(2100);
+    expect(h.ended[1]?.durationMs).toBeGreaterThan(2500);
   });
 
   it('ignores a single noisy open frame during a closure', () => {
     const h = harness();
-    h.run(800, face({ ear: 0.1 }));
+    h.run(1000, face({ ear: 0.1 }));
     h.run(STEP, face());
-    h.run(800, face({ ear: 0.1 }));
+    h.run(1000, face({ ear: 0.1 }));
     expect(count(h.started, 'EYES_CLOSED')).toBe(1);
   });
 
@@ -140,7 +140,7 @@ describe('eyes closed, blinks and microsleep', () => {
 describe('sensitivity', () => {
   it('delays events at low sensitivity', () => {
     const h = harness('low');
-    h.run(1500, face({ ear: 0.1 }));
+    h.run(2400, face({ ear: 0.1 }));
     expect(h.started).toHaveLength(0);
     h.run(300, face({ ear: 0.1 }));
     expect(count(h.started, 'EYES_CLOSED')).toBe(1);
@@ -148,14 +148,14 @@ describe('sensitivity', () => {
 
   it('fires earlier at high sensitivity', () => {
     const h = harness('high');
-    h.run(950, face({ ear: 0.1 }));
+    h.run(1300, face({ ear: 0.1 }));
     expect(count(h.started, 'EYES_CLOSED')).toBe(1);
   });
 
   it('can be changed at runtime', () => {
     const h = harness('low');
     h.engine.setSensitivity('high');
-    h.run(950, face({ ear: 0.1 }));
+    h.run(1300, face({ ear: 0.1 }));
     expect(count(h.started, 'EYES_CLOSED')).toBe(1);
   });
 });
@@ -174,18 +174,18 @@ describe('PERCLOS fatigue', () => {
     expect(count(h.started, 'FATIGUE')).toBe(0);
   });
 
-  it('triggers level 1 at PERCLOS >= 0.15 after warm-up', () => {
+  it('triggers level 1 at PERCLOS >= 0.20 after a full minute of data', () => {
     const h = harness();
-    pattern(h, 350, 1650, 20);
+    pattern(h, 450, 1550, 35);
     const fatigue = h.started.filter((e) => e.type === 'FATIGUE');
     expect(fatigue).toHaveLength(1);
     expect(fatigue[0]?.level).toBe(1);
   });
 
-  it('escalates to level 2 at PERCLOS >= 0.25', () => {
+  it('escalates to level 2 at PERCLOS >= 0.30', () => {
     const h = harness();
-    pattern(h, 350, 1650, 15);
-    pattern(h, 600, 1400, 30);
+    pattern(h, 450, 1550, 35);
+    pattern(h, 700, 1300, 40);
     const levels = h.started.filter((e) => e.type === 'FATIGUE').map((e) => e.level);
     expect(levels).toEqual([1, 2]);
     expect(h.ended.some((e) => e.type === 'FATIGUE' && e.level === 1)).toBe(true);
@@ -193,7 +193,7 @@ describe('PERCLOS fatigue', () => {
 
   it('does not trigger before warm-up data exists', () => {
     const h = harness();
-    pattern(h, 900, 600, 6);
+    pattern(h, 900, 600, 30);
     expect(count(h.started, 'FATIGUE')).toBe(0);
   });
 });
@@ -254,18 +254,18 @@ describe('yawns', () => {
 });
 
 describe('head nod', () => {
-  it('fires at 1 s with a pitch deviation over 15 degrees', () => {
+  it('fires at 1.5 s with a pitch deviation over 20 degrees', () => {
     const h = harness();
-    h.run(800, face({ pitch: -20 }));
+    h.run(1300, face({ pitch: -25 }));
     expect(count(h.started, 'HEAD_NOD')).toBe(0);
-    h.run(400, face({ pitch: -20 }));
+    h.run(400, face({ pitch: -25 }));
     expect(h.started.at(-1)?.type).toBe('HEAD_NOD');
     expect(h.started.at(-1)?.level).toBe(2);
   });
 
   it('is sign independent', () => {
     const h = harness();
-    h.run(1200, face({ pitch: 20 }));
+    h.run(1700, face({ pitch: 25 }));
     expect(count(h.started, 'HEAD_NOD')).toBe(1);
   });
 
@@ -283,21 +283,21 @@ describe('head nod', () => {
     expect(started).toBe(0);
   });
 
-  it('ignores deviations under 15 degrees', () => {
+  it('ignores deviations under 20 degrees', () => {
     const h = harness();
-    h.run(3000, face({ pitch: -12 }));
+    h.run(3000, face({ pitch: -17 }));
     expect(count(h.started, 'HEAD_NOD')).toBe(0);
   });
 });
 
 describe('look away', () => {
-  it('fires level 1 at 2.5 s and escalates to level 2 at 4 s', () => {
+  it('fires level 1 at 3.5 s and escalates to level 2 at 6 s', () => {
     const h = harness();
-    h.run(2300, face({ yaw: 40 }));
+    h.run(3300, face({ yaw: 40 }));
     expect(count(h.started, 'LOOK_AWAY')).toBe(0);
     h.run(400, face({ yaw: 40 }));
     expect(h.started.at(-1)?.level).toBe(1);
-    h.run(1500, face({ yaw: 40 }));
+    h.run(2800, face({ yaw: 40 }));
     const levels = h.started.filter((e) => e.type === 'LOOK_AWAY').map((e) => e.level);
     expect(levels).toEqual([1, 2]);
     expect(h.ended.filter((e) => e.type === 'LOOK_AWAY')).toHaveLength(1);
@@ -305,19 +305,19 @@ describe('look away', () => {
 
   it('triggers on gaze off the road', () => {
     const h = harness();
-    h.run(2800, face({ gazeOff: 0.8 }));
+    h.run(3800, face({ gazeOff: 0.8 }));
     expect(count(h.started, 'LOOK_AWAY')).toBe(1);
   });
 
   it('works for negative yaw', () => {
     const h = harness();
-    h.run(2800, face({ yaw: -35 }));
+    h.run(3800, face({ yaw: -40 }));
     expect(count(h.started, 'LOOK_AWAY')).toBe(1);
   });
 
-  it('ignores yaw within 30 degrees', () => {
+  it('ignores yaw within 35 degrees', () => {
     const h = harness();
-    h.run(6000, face({ yaw: 25 }));
+    h.run(8000, face({ yaw: 30 }));
     expect(count(h.started, 'LOOK_AWAY')).toBe(0);
   });
 });
@@ -325,7 +325,7 @@ describe('look away', () => {
 describe('phone use', () => {
   it('fires level 2 after sustained phone detection and ends when it leaves', () => {
     const h = harness();
-    h.run(1000, face(), { phone: true });
+    h.run(2000, face(), { phone: true });
     expect(count(h.started, 'PHONE_USE')).toBe(0);
     h.run(1500, face(), { phone: true });
     expect(h.started.at(-1)?.type).toBe('PHONE_USE');
@@ -342,9 +342,9 @@ describe('phone use', () => {
 });
 
 describe('NO_FACE and CAMERA_BLOCKED', () => {
-  it('raises NO_FACE after 3 s without a face in a normal scene', () => {
+  it('raises NO_FACE after 5 s without a face in a normal scene', () => {
     const h = harness();
-    h.run(2700, null);
+    h.run(4700, null);
     expect(count(h.started, 'NO_FACE')).toBe(0);
     h.run(500, null);
     expect(h.started.at(-1)?.type).toBe('NO_FACE');
@@ -388,17 +388,17 @@ describe('low light', () => {
 describe('cooldown', () => {
   it('suppresses a repeat of the same event inside the cooldown', () => {
     const h = harness();
-    h.run(1500, face({ ear: 0.1 }));
+    h.run(2000, face({ ear: 0.1 }));
     h.run(300, face());
-    h.run(1500, face({ ear: 0.1 }));
+    h.run(2000, face({ ear: 0.1 }));
     expect(count(h.started, 'EYES_CLOSED')).toBe(1);
   });
 
   it('allows the event again once the cooldown has passed', () => {
     const h = harness();
-    h.run(1500, face({ ear: 0.1 }));
+    h.run(2000, face({ ear: 0.1 }));
     h.run(6000, face());
-    h.run(1500, face({ ear: 0.1 }));
+    h.run(2000, face({ ear: 0.1 }));
     expect(count(h.started, 'EYES_CLOSED')).toBe(2);
   });
 });
@@ -406,7 +406,7 @@ describe('cooldown', () => {
 describe('event shape and lifecycle', () => {
   it('produces ISO timestamps from the onset and numeric metrics', () => {
     const h = harness();
-    h.run(1500, face({ ear: 0.1 }));
+    h.run(2000, face({ ear: 0.1 }));
     const event = h.started[0];
     expect(event?.tripId).toBe('trip-1');
     expect(event?.startedAt).toMatch(/^2026-01-01T00:00:0\d\.\d{3}Z$/);
@@ -423,7 +423,7 @@ describe('event shape and lifecycle', () => {
 
   it('finalises open events when finished', () => {
     const h = harness();
-    h.run(1500, face({ ear: 0.1 }));
+    h.run(2000, face({ ear: 0.1 }));
     const closed = h.engine.finish(h.t);
     expect(types(closed)).toEqual(['EYES_CLOSED']);
     expect(closed[0]?.durationMs).toBeGreaterThan(1000);
@@ -431,7 +431,7 @@ describe('event shape and lifecycle', () => {
 
   it('closes events and restarts timers after a long gap', () => {
     const h = harness();
-    h.run(1500, face({ ear: 0.1 }));
+    h.run(2000, face({ ear: 0.1 }));
     const update = h.engine.update({ t: h.t + 10_000, face: face({ ear: 0.1 }), phoneDetected: null, light: null });
     expect(types(update.ended)).toEqual(['EYES_CLOSED']);
     expect(update.started).toHaveLength(0);
@@ -450,7 +450,7 @@ describe('status and fatigue score', () => {
 
   it('reports danger during a microsleep', () => {
     const h = harness();
-    h.run(2300, face({ ear: 0.1 }));
+    h.run(2800, face({ ear: 0.1 }));
     expect(h.engine.getStatus().state).toBe('danger');
   });
 
@@ -458,7 +458,7 @@ describe('status and fatigue score', () => {
     const h = harness();
     let max = 0;
     for (let i = 0; i < 40; i += 1) {
-      h.run(1500, face({ ear: 0.1 }));
+      h.run(2000, face({ ear: 0.1 }));
       h.run(500, face({ mar: 0.9, pitch: -25 }));
       h.run(1200, face());
       const score = h.engine.getStatus().fatigueScore;
