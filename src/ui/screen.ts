@@ -2,6 +2,7 @@ import type { AppContext } from '../app/context';
 import type { Route } from '../app/router';
 import { append, clear, el } from './dom';
 import { brandMark } from './icons';
+import { appFooter } from './installFooter';
 
 export interface Screen {
   element: HTMLElement;
@@ -16,9 +17,9 @@ export function appHeader(): HTMLElement {
   return el('header', { className: 'app-header' }, el('span', { className: 'brand' }, brandMark(), 'EyesOnRoad'));
 }
 
-/** Standard page container with the product header and a heading. */
+/** Standard page container with the product header, a heading and the footer. */
 export function page(title: string, ...children: (Node | string | null)[]): HTMLElement {
-  return el('main', { className: 'screen' }, appHeader(), el('h1', { text: title, attrs: { tabindex: '-1' } }), ...children);
+  return el('main', { className: 'screen' }, appHeader(), el('h1', { text: title, attrs: { tabindex: '-1' } }), ...children, appFooter());
 }
 
 /** Connection and offline readiness pills shown on every screen but the drive HUD. */

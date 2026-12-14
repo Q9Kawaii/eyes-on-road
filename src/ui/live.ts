@@ -7,6 +7,7 @@ import { PreviewAnalyzer } from '../vision/previewAnalyzer';
 import { FAILURE_TEXT } from './calibrate';
 import { button, el } from './dom';
 import { MonitorView } from './monitor/view';
+import { appFooter } from './installFooter';
 import { appHeader, type ScreenFactory } from './screen';
 
 /** Live detection monitor: shows every detector working, and saves nothing. */
@@ -220,6 +221,7 @@ export const liveScreen: ScreenFactory = (ctx) => {
     view.element,
     flashHost,
     hint,
+    appFooter(),
   );
   // Audio can only start after a tap, so the first touch anywhere unlocks it.
   element.addEventListener('pointerdown', () => void ctx.alarm.unlock(), { once: true });
