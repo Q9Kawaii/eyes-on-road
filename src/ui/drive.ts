@@ -29,10 +29,12 @@ export const driveScreen: ScreenFactory = (ctx) => {
 
   const alertTitle = el('h2', { className: 'alert-title' });
   const awakeButton = button("I'm awake", () => session?.acknowledge(), 'button-primary button-huge');
+  const falseAlarmOverlayButton = button('False alarm', () => reportFalseAlarm(true), 'button-secondary button-large');
   const alertOverlay = el('div', { className: 'alert-overlay', attrs: { role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'alert-title', hidden: '' } },
     alertTitle,
     el('p', { className: 'alert-text', text: 'Stay alert. If you are tired, stop in a safe place and rest.' }),
     awakeButton,
+    falseAlarmOverlayButton,
   );
   alertTitle.id = 'alert-title';
 
@@ -58,6 +60,9 @@ export const driveScreen: ScreenFactory = (ctx) => {
   previewToggle.setAttribute('aria-pressed', 'false');
   previewSlot.hidden = true;
 
+  const falseAlarmButton = button('Report false alarm', () => reportFalseAlarm(false), 'button-quiet');
+  falseAlarmButton.disabled = true;
+
   const stopButton = el('button', { className: 'button-danger stop-button', attrs: { type: 'button', 'aria-label': 'Hold to stop trip' } },
     el('span', { className: 'stop-fill' }),
     el('span', { className: 'stop-text', text: 'Hold to stop trip' }),
@@ -69,7 +74,7 @@ export const driveScreen: ScreenFactory = (ctx) => {
     el('section', { className: 'drive-center' }, ring, scoreCaption, elapsed),
     previewSlot,
     errorText,
-    el('footer', { className: 'drive-actions' }, previewToggle, stopButton),
+    el('footer', { className: 'drive-actions' }, previewToggle, falseAlarmButton, stopButton),
     banner,
     alertOverlay,
     resumeOverlay,
@@ -77,6 +82,20 @@ export const driveScreen: ScreenFactory = (ctx) => {
   );
   // Keep the video decoding even though no preview is shown.
   runtime.mount(previewSlot, false);
+
+  let lastAlertId: string | null = null;
+  const reported = new Set<string>();
+
+  /** Flags the most recent alert. From the alarm overlay the driver is also acknowledged. */
+  function reportFalseAlarm(acknowledge: boolean): void {
+    if (!session || !lastAlertId) return;
+    const id = lastAlertId;
+    reported.add(id);
+    void session.markFalseAlarm(id);
+    if (acknowledge) session.acknowledge();
+    announcer.textContent = 'Alert reported as a false alarm';
+    falseAlarmButton.disabled = true;
+  }
 
   const indicator = (text: string, tone: 'ok' | 'warn' | 'bad'): HTMLElement =>
     el('li', { className: `indicator indicator-${tone}`, text });
@@ -107,6 +126,9 @@ export const driveScreen: ScreenFactory = (ctx) => {
     const needsAck = hud.alert.needsAcknowledge;
     const alerting = hud.alert.level > 0;
     const label = lastEvent ? eventLabel(lastEvent.type) : 'Alert';
+    if (lastEvent && lastEvent.level > 0) lastAlertId = lastEvent.id;
+    falseAlarmButton.disabled = lastAlertId === null || reported.has(lastAlertId);
+    falseAlarmOverlayButton.disabled = lastAlertId !== null && reported.has(lastAlertId);
     alertOverlay.hidden = !needsAck;
     alertTitle.textContent = label;
     if (needsAck && document.activeElement !== awakeButton) awakeButton.focus();

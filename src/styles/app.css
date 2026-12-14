@@ -497,8 +497,12 @@ progress {
 
 .drive-actions {
   display: grid;
-  grid-template-columns: 1fr 2fr;
+  grid-template-columns: 1fr 1fr;
   gap: var(--space-3);
+}
+
+.drive-actions .stop-button {
+  grid-column: 1 / -1;
 }
 
 .drive-actions button {
