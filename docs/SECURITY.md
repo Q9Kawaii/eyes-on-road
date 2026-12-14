@@ -11,6 +11,7 @@
 | Accounts | Anyone creates accounts or joins a company | No public sign up for drivers. Accounts are created by the `manage-users` function after checking the caller |
 | Service role key | Exposure in the browser | The key exists only inside the edge function environment |
 | The page | Script injection | Strict Content Security Policy, text-only DOM construction |
+| Live feed | Another company or driver reads live readouts, or forges them | `live_status` row level security, see below. No video or images are part of the row |
 | Alerts | A driver silences monitoring | Page-hidden and camera-loss events are recorded and synchronised |
 
 Out of scope: a driver who deliberately blocks the lens, covers the face or powers the device off cannot be fully prevented in software. The system records and reports such events where it can.
@@ -28,6 +29,8 @@ All tables have row level security enabled.
 - Procedures `create_company` and `set_member_role` are `security definer`, check the caller and are granted to authenticated users only. Only the owner creates companies. Employers change roles inside their company and cannot assign the employer role or change their own role. `join_company` is no longer callable.
 - Inactive profiles cannot insert trips or events.
 - `driver_alert_settings` holds the alert settings of each driver. A driver reads only their own row and cannot change it. Employers and managers of the driver's company and the platform owner read, insert and update it, decided by `can_manage_driver()` (a `security definer` function with a fixed `search_path`, not callable anonymously). Inserts and updates must set `updated_by` to the caller. No row means the defaults apply.
+
+- `live_status` holds one row per driver with the latest readouts while a trip or the live monitor runs. A driver inserts and updates only their own row, for their own company, and only a driver account may write. A driver reads their own row. Employers and managers read the rows of their company, and the platform owner reads all. There is no delete policy, and anonymous access is revoked. The `readings` column is limited to 8 KB (the app keeps it under 2 KB). The table is in the `supabase_realtime` publication, and Realtime applies the same read policy, so a dashboard user receives only the rows they may select.
 
 The client uses only the public key. No service key is shipped.
 
@@ -56,7 +59,7 @@ A driver signs in with a synthetic address built from the Driver ID and the comp
 `vercel.json` sets:
 
 - `default-src 'self'`; `script-src 'self' 'wasm-unsafe-eval'` (required by MediaPipe WebAssembly); `style-src 'self'` (no inline styles).
-- `connect-src` limited to the application and the Supabase host.
+- `connect-src` limited to the application and the Supabase host, over HTTPS and over `wss:` for Realtime.
 - `worker-src 'self' blob:`; `object-src 'none'`; `frame-ancestors 'none'`; `base-uri 'self'`.
 - `Permissions-Policy: camera=(self), accelerometer=(self), gyroscope=(self)` with microphone, geolocation, payment and USB disabled. The motion sensors serve only the phone-in-stand check; their readings are not stored or sent, only the resulting `DEVICE_REMOVED` event.
 - `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options` and HSTS.
@@ -66,6 +69,8 @@ Because inline styles are blocked, the code sets presentation through classes an
 ## Data minimisation
 
 Synchronised data: trip start and end, source (phone or webcam), device label, fatigue figures, alert counts, and per event the type, level, time, duration and a few small numeric metrics. Not synchronised: images, video, landmarks, location, audio.
+
+The live view sends only readouts: numbers and short labels such as the fatigue score, whether the eyes are closed, the head angle against the baseline, open alert types, the last five events, the battery level and the frame rate. No image, video or landmark ever leaves the phone for it. A row exists only while a trip or the live monitor runs, and is marked ended afterwards. Connectivity logging adds offline durations and a reason to the trip and its events, and nothing about where the phone was.
 
 Location is not collected. The dashboard shows no distance or route.
 

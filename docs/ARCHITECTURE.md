@@ -31,12 +31,34 @@ The engine is a pure state machine: it receives per-frame metrics with a timesta
 | HEAD_NOD | Pitch 20 degrees from baseline for 1.5 s |
 | LOOK_AWAY | Yaw beyond 35 degrees or gaze off road for 3.5 s (level 1) or 6 s (level 2) |
 | PHONE_USE | Phone visible for 2.5 s within a 4 s window |
+| LOOKING_AT_PHONE | Eyes on the phone screen or a phone in the lap for 1.5 s (see below), level 2 |
 | NO_FACE | No face for 5 s |
 | CAMERA_BLOCKED | Dark uniform frame without a face for 3 s |
 | LOW_LIGHT | Low luminance for 5 s, once per trip |
 | DEVICE_REMOVED | Phone taken out of its stand, from the motion sensors (not frames; see below) |
+| OFFLINE | No connection for at least 10 s during a trip (level 0, not from frames; see below) |
 
 Low sensitivity multiplies durations by 1.4 and high by 0.7. A blink shorter than 400 ms is not an event. A fatigue score from 0 to 100 combines PERCLOS, yawn rate, event counts and blink rate deviation.
+
+### Looking at the phone
+
+`readLookAtPhone` (`src/detection/lookAtPhone.ts`) is pure and classifies each frame as `no`, `screen` or `lap`. The baseline is the driver looking at the road, and the phone sits on the windscreen, usually to one side. Thresholds are in `LOOK_PHONE` in `src/detection/config.ts`.
+
+- Screen: the face points almost straight into the camera (absolute yaw under 12 degrees and absolute pitch under 15 degrees, in camera terms) and the eyes are centred on it (absolute gazeH and gazeV under 0.2), while the road baseline is clearly off-axis (baseline yaw of 15 degrees or more, or a baseline gaze offset of 0.25 or more).
+- Lap or hand: the eyes point down, that is the vertical gaze is 0.35 or more below the road baseline, or the head pitch differs from the baseline by more than 20 degrees together with a gaze drop of at least 0.15. Closed eyes are excluded and stay with EYES_CLOSED and HEAD_NOD. "Down" comes from the `eyeLookDown` blendshapes through gazeV, which are unambiguous; the pitch sign from the transformation matrix is unverified, so pitch only supports a gaze drop and never counts alone. When the phone object detector has the phone in view (PHONE_USE is active), a gaze drop of 0.15 is enough.
+- The state must hold for 1.5 s (scaled by sensitivity) before LOOKING_AT_PHONE starts. It has an 8 s cooldown like LOOK_AWAY and is spoken as "Eyes on the road". While the state is not `no`, the look-away condition is held off, so one glance never raises both events.
+
+Limitation: when the calibrated road view is near the camera axis, the phone is in the line of sight, and looking at its screen cannot be told apart from looking at the road. The screen case is then disabled. The engine reports this in its debug state (`lookPhoneScreenAvailable`), and the Looking at phone card says so. The lap case still works.
+
+### Live status
+
+While a trip runs, and in the live monitor for a signed-in driver, `LivePublisher` (`src/app/livePublisher.ts`) upserts one row in `public.live_status` every 2 s: the driver and company, the trip, a state (`driving`, `calibrating`, `paused`, `ended`), the start time, `updated_at` and a `readings` object built by the pure `buildLiveSnapshot` (`src/app/liveSnapshot.ts`). The readings hold the readouts the live monitor shows (fatigue score, open alerts, eyes and EAR, blink rate, PERCLOS, yaw and pitch from the baseline, gaze, looking at phone, phone seen, face, stand, light, frames per second, battery, the last five events) and stay under 2 KB. A write never blocks detection: a slow write makes the next tick skip, and a failed write is dropped. On the end of a trip the state becomes `ended`.
+
+The dashboard Live tab reads the rows of the company with the signed-in user's session. `LiveFeed` combines a Supabase Realtime channel (`postgres_changes` on `live_status`, filtered by company) with a poll every 5 s, never lets an older row replace a newer one, and re-checks staleness every second: a row not updated for 15 s is not live. The channel is removed when the view is left.
+
+### Connectivity
+
+`ConnectivityTracker` (`src/app/connectivity.ts`) is pure. It follows the browser's online and offline events and the outcome of the live status writes (three failures in a row mean offline). A stretch of at least 10 s becomes one `OFFLINE` event (level 0) with its duration and the reason `browser` or `unreachable`; shorter ones are ignored. The trip also records `offline_ms`, `offline_periods` and `started_offline`. Everything goes through the normal outbox, so it reaches the server when the connection returns. The drive screen shows a small "Offline: live view unavailable" note.
 
 ### Stand detection
 

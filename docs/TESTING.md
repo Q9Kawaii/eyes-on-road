@@ -17,7 +17,7 @@ To feed a recorded face instead of the test pattern, place a `.y4m` video in `te
 
 ## Demonstrating the detectors with the live monitor
 
-Open the home screen and choose Live detection monitor (or go to `#/live`). It runs the camera, the models and the detection engine exactly as a trip does, but saves nothing and sends nothing. If a calibration is stored it is used; otherwise a 10 second calibration runs first and applies to this screen only. Use Recalibrate when a different person sits in front of the camera.
+Open the home screen and choose Live detection monitor (or go to `#/live`). It runs the camera, the models and the detection engine exactly as a trip does, but saves nothing. For a signed-in driver it publishes the live readouts (no video) to the fleet dashboard while it runs, like a trip does. If a calibration is stored it is used; otherwise a 10 second calibration runs first and applies to this screen only. Use Recalibrate when a different person sits in front of the camera.
 
 On a laptop or in landscape the preview is on the left and the detector cards on the right. On a portrait phone the preview is on top with two columns of cards below. The Sound switch (on by default) plays the alarm for level 2 and above events; level 1 shows only a small silent hint. The same cooldowns apply as in a trip: after an alert ends, its type stays quiet for 30 s, and only one audible alert sounds per 10 s, except for a microsleep. The event log still records every detection. The Overlay switch hides the drawing on the preview.
 

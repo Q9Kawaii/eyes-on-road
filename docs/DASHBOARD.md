@@ -58,6 +58,7 @@ The platform owner account never belongs to a company. Adding the owner's email,
 ## Pages
 
 - Companies (platform owner): list, create, activate and deactivate, add employer.
+- Live (employers, managers and the platform owner): drivers on the road right now. See below.
 - Overview: key figures for 7, 30 or 90 days, a fleet trend and the alert type breakdown.
 - Drivers: sortable, searchable table with CSV export.
 - Driver detail: alert settings, figures, trend, trips and recent events for one driver.
@@ -65,13 +66,26 @@ The platform owner account never belongs to a company. Adding the owner's email,
 - Driver accounts: Driver IDs, PINs and status.
 - Team: company code, staff, roles and status.
 
+## Live tab
+
+Live lists the drivers whose driver app updated its status in the last 15 seconds and is not ended, each with a Live badge, the state (driving, calibrating, paused), the age of the last update, the fatigue score and the open alerts. Recently ended lists sessions that stopped within the last 12 hours, including sessions that lost contact. The platform owner sees the company chosen in the header.
+
+Open a driver to see a live detail view with the same cards as the driver app's live monitor (fatigue, eyes, PERCLOS, head pose, looking away, phone use, looking at phone, face, stand, camera quality, phone status), the open alerts and the last five events, updating as the phone reports. When updates stop for more than 15 seconds the page shows an Offline or stale banner, greys the readings and stays on the last values. A small green Live marker also appears next to drivers who are live on the Drivers list and on the driver page.
+
+Data arrives through a Realtime subscription to `live_status`, with a poll every 5 seconds as a fallback; the page says which is in use. It shows readouts only. There is no camera image, no video and no location. A phone without a connection cannot be shown live, see Offline driving.
+
+## Offline driving
+
+The driver app records stretches of at least 10 seconds without a connection during a trip and sends them with the trip when it is back online. The driver page shows, for the selected range, the share of finished trip time spent offline, the number of trips that started offline and the number of offline stretches. The Drivers table has an Offline % column. A driver gets an Often offline badge when, in the last 30 days (whatever range is selected), more than 30 percent of trip time was offline or at least 3 trips started offline. The limits are `OFFLINE_SHARE_LIMIT`, `OFFLINE_START_LIMIT` and `OFFLINE_WINDOW_DAYS` in `dashboard/src/analytics/offline.ts`. Trip timelines show each stretch as "No connection". These events are informational (level 0), so they never count as alerts.
+
 ## Metric definitions
 
-- Alert: an event with level 1 or higher that was not reported as a false alarm. Level 0 events are informational.
+- Alert: an event with level 1 or higher that was not reported as a false alarm. Level 0 events are informational, and OFFLINE events ("No connection") are never counted as alerts.
 - Driving hours: the sum of the duration of finished trips. A trip counts for at most 24 hours. Trips still open count for zero.
 - Active drivers: distinct drivers with at least one trip in the range.
 - Alerts per hour: alerts divided by driving hours.
 - Microsleeps and phone use events: alerts of type MICROSLEEP and PHONE_USE.
+- Looking at phone: alerts of type LOOKING_AT_PHONE, where the driver's eyes were on the mounted screen or a phone in the lap or hand. They count in the alert totals and the type breakdown.
 - Phone removed from stand: alerts of type DEVICE_REMOVED, recorded when the driver app sensed that the phone left its windscreen stand during a trip. It appears in the overview and driver figures, in trip timelines and in the events tables, labelled "Phone removed from stand".
 - False alarm rate: false-alarm reports divided by all warning events (level 1 or higher). Shown as not available when there were none.
 - Average fatigue: trip averages weighted by trip duration. Maximum fatigue: the highest trip maximum.
