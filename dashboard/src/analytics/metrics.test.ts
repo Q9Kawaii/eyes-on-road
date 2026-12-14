@@ -25,6 +25,9 @@ function trip(id: string, driver: string, start: string, end: string | null, ext
     fatigue_score_max: 40,
     fatigue_score_avg: 20,
     alert_count: 0,
+    offline_ms: 0,
+    offline_periods: 0,
+    started_offline: false,
     created_at: start,
     ...extra,
   };
@@ -96,6 +99,7 @@ describe('computeKpis', () => {
       microsleeps: 0,
       phoneUse: 0,
       deviceRemoved: 0,
+      lookingAtPhone: 0,
       falseAlarmRate: null,
     });
   });
@@ -172,5 +176,30 @@ describe('phone removed from stand', () => {
     ];
     expect(computeKpis([T1, T2], events).deviceRemoved).toBe(3);
     expect(statsFor('d1', 'Driver one', [T1, T2], events).deviceRemoved).toBe(2);
+  });
+});
+
+describe('looking at the phone and offline events', () => {
+  const t1 = trip('t1', 'd1', '2026-01-01T08:00:00Z', '2026-01-01T09:00:00Z');
+
+  it('counts looking at the phone as an alert and in its own figure', () => {
+    const events = [event('e1', 't1', 'd1', 'LOOKING_AT_PHONE'), event('e2', 't1', 'd1', 'PHONE_USE')];
+    const kpis = computeKpis([t1], events);
+    expect(kpis.lookingAtPhone).toBe(1);
+    expect(kpis.alerts).toBe(2);
+    expect(typeBreakdown(events).map((t) => t.type).sort()).toEqual(['LOOKING_AT_PHONE', 'PHONE_USE']);
+    expect(statsFor('d1', 'A', [t1], events).lookingAtPhone).toBe(1);
+  });
+
+  it('leaves offline events out of every alert count', () => {
+    const offline = event('e3', 't1', 'd1', 'OFFLINE', { level: 0 });
+    const odd = event('e4', 't1', 'd1', 'OFFLINE', { level: 1 });
+    expect(isAlert(offline)).toBe(false);
+    expect(isAlert(odd)).toBe(false);
+    const kpis = computeKpis([t1], [offline, odd]);
+    expect(kpis.alerts).toBe(0);
+    expect(kpis.falseAlarmRate).toBeNull();
+    expect(typeBreakdown([offline, odd])).toEqual([]);
+    expect(dailySeries([t1], [offline, odd], new Date('2026-01-01T12:00:00Z'), 1)[0]?.alerts).toBe(0);
   });
 });

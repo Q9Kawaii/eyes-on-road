@@ -11,7 +11,7 @@ const MAX_TRIP_MS = DAY_MS;
  * reported by the driver as a false alarm. Level 0 events are informational.
  */
 export function isAlert(event: DbEvent): boolean {
-  return event.level >= 1 && !event.false_alarm;
+  return event.type !== 'OFFLINE' && event.level >= 1 && !event.false_alarm;
 }
 
 /** Driving time of a finished trip in hours. Trips without an end time contribute nothing. */
@@ -36,6 +36,8 @@ export interface Kpis {
   phoneUse: number;
   /** Times the phone was taken out of its stand during a trip. */
   deviceRemoved: number;
+  /** Times the driver was seen looking at the phone screen or a phone in the lap. */
+  lookingAtPhone: number;
   /** Share of warnings that drivers reported as false alarms, or null when there were none. */
   falseAlarmRate: number | null;
 }
@@ -46,7 +48,8 @@ function countType(events: readonly DbEvent[], type: DetectionEventType): number
 
 export function computeKpis(trips: readonly DbTrip[], events: readonly DbEvent[]): Kpis {
   const hours = trips.reduce((sum, trip) => sum + tripHours(trip), 0);
-  const warnings = events.filter((event) => event.level >= 1);
+  // An offline stretch is a connectivity note, not a safety warning.
+  const warnings = events.filter((event) => event.type !== 'OFFLINE' && event.level >= 1);
   const falseAlarms = warnings.filter((event) => event.false_alarm).length;
   const alerts = warnings.length - falseAlarms;
   return {
@@ -58,6 +61,7 @@ export function computeKpis(trips: readonly DbTrip[], events: readonly DbEvent[]
     microsleeps: countType(events, 'MICROSLEEP'),
     phoneUse: countType(events, 'PHONE_USE'),
     deviceRemoved: countType(events, 'DEVICE_REMOVED'),
+    lookingAtPhone: countType(events, 'LOOKING_AT_PHONE'),
     falseAlarmRate: warnings.length > 0 ? falseAlarms / warnings.length : null,
   };
 }
@@ -163,6 +167,7 @@ export interface DriverStats {
   microsleeps: number;
   phoneUse: number;
   deviceRemoved: number;
+  lookingAtPhone: number;
   fatigueAvg: number;
   fatigueMax: number;
   risk: number;
@@ -212,6 +217,7 @@ export function statsFor(id: string, name: string, trips: readonly DbTrip[], eve
     microsleeps: kpis.microsleeps,
     phoneUse: kpis.phoneUse,
     deviceRemoved: kpis.deviceRemoved,
+    lookingAtPhone: kpis.lookingAtPhone,
     fatigueAvg,
     fatigueMax,
     risk,

@@ -54,6 +54,15 @@ export function riskBadge(score: number, level: RiskLevel = riskLevel(score)): H
   return el('span', { className: `badge badge-${level}`, text: `${level} (${score})`, attrs: { title: `Risk score ${score} of 100` } });
 }
 
+/** Warns that a driver often drives without a connection, so the live view is often unavailable. */
+export function offlineBadge(): HTMLElement {
+  return el('span', {
+    className: 'badge badge-medium badge-offline',
+    text: 'Often offline',
+    attrs: { title: 'More than 30% of trip time offline, or 3 or more trips started offline, in the last 30 days' },
+  });
+}
+
 /** Page title with a one line description on the left and the page actions on the right. */
 export function pageHead(title: string, description: string | null, ...actions: (Node | null)[]): HTMLElement {
   return el(

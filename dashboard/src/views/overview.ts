@@ -43,6 +43,7 @@ export const overviewView: ViewFactory = (ctx) => {
             kpi('Alerts per hour', kpis.alertsPerHour.toFixed(2), `${kpis.alerts} alerts`),
             kpi('Microsleeps', String(kpis.microsleeps)),
             kpi('Phone use events', String(kpis.phoneUse)),
+            kpi('Looking at phone', String(kpis.lookingAtPhone)),
             kpi('Phone removed from stand', String(kpis.deviceRemoved)),
             kpi('False alarm rate', formatPercent(kpis.falseAlarmRate), 'reported by drivers'),
           ),

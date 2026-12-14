@@ -34,6 +34,10 @@ export interface DbTrip {
   fatigue_score_max: number | null;
   fatigue_score_avg: number | null;
   alert_count: number;
+  /** Time without a connection during the trip, in stretches of at least 10 s. */
+  offline_ms: number;
+  offline_periods: number;
+  started_offline: boolean;
   created_at: string;
 }
 

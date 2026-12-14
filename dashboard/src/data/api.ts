@@ -9,7 +9,7 @@ const MAX_MEMBERS = 1000;
 const MAX_TRIP_EVENTS = 2000;
 
 const TRIP_COLUMNS =
-  'id, company_id, driver_id, started_at, ended_at, source, device, distance_km, fatigue_score_max, fatigue_score_avg, alert_count, created_at';
+  'id, company_id, driver_id, started_at, ended_at, source, device, distance_km, fatigue_score_max, fatigue_score_avg, alert_count, offline_ms, offline_periods, started_offline, created_at';
 const EVENT_COLUMNS = 'id, trip_id, company_id, driver_id, type, level, started_at, duration_ms, metrics, false_alarm, created_at';
 const PROFILE_COLUMNS = 'id, company_id, role, full_name, driver_code, active, email, created_at';
 const COMPANY_COLUMNS = 'id, name, invite_code, active, created_at';

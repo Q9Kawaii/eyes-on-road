@@ -1,9 +1,11 @@
 import { button, el, formatDateTime } from '../../../src/ui/dom';
 import { driversCsv } from '../analytics/driversCsv';
 import { driverTable, type DriverStats } from '../analytics/metrics';
+import { offlineStats, oftenOfflineDrivers, type OfflineStats } from '../analytics/offline';
+import { loadWithOfflineWindow } from '../data/offlineWindow';
 import { canSeeFleet, type ViewFactory } from '../context';
 import { hrefFor } from '../router';
-import { formatHours, loadInto, notice, pageHead, riskBadge } from '../ui/components';
+import { formatHours, formatPercent, loadInto, notice, offlineBadge, pageHead, riskBadge } from '../ui/components';
 import { downloadText } from '../ui/download';
 import { rangePicker } from '../ui/rangePicker';
 import { sortableTable } from '../ui/table';
@@ -25,8 +27,10 @@ export const driversView: ViewFactory = (ctx) => {
       ctx.range.set(next);
       render();
     })));
-    loadInto(body, () => ctx.data.get(days), (data) => {
+    loadInto(body, () => loadWithOfflineWindow(ctx, days), ({ data, window }) => {
       const rows = driverTable(data.members, data.trips, data.events);
+      const often = oftenOfflineDrivers(window.trips, Date.now());
+      const offline = new Map<string, OfflineStats>(rows.map((r) => [r.id, offlineStats(data.trips.filter((t) => t.driver_id === r.id))]));
       const table = sortableTable<DriverStats>({
         caption: `Drivers, last ${days} days`,
         emptyText: 'No drivers match.',
@@ -45,6 +49,16 @@ export const driversView: ViewFactory = (ctx) => {
           { key: 'phone', label: 'Phone use', numeric: true, sortValue: (r) => r.phoneUse },
           { key: 'avg', label: 'Avg fatigue', numeric: true, sortValue: (r) => r.fatigueAvg, render: (r) => r.fatigueAvg.toFixed(0) },
           { key: 'max', label: 'Max fatigue', numeric: true, sortValue: (r) => r.fatigueMax },
+          {
+            key: 'offline',
+            label: 'Offline %',
+            numeric: true,
+            sortValue: (r) => offline.get(r.id)?.share ?? -1,
+            render: (r) => {
+              const share = offline.get(r.id)?.share ?? null;
+              return el('span', { className: 'cell-offline' }, formatPercent(share), often.has(r.id) ? offlineBadge() : null);
+            },
+          },
           { key: 'risk', label: 'Risk', sortValue: (r) => r.risk, render: (r) => riskBadge(r.risk, r.level) },
           { key: 'last', label: 'Last trip', sortValue: (r) => r.lastTrip, render: (r) => (r.lastTrip ? formatDateTime(r.lastTrip) : 'No trips') },
         ],

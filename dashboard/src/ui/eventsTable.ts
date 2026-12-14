@@ -22,8 +22,8 @@ export function eventsTable(events: readonly DbEvent[], caption: string, linkTri
       {
         key: 'false',
         label: 'Status',
-        sortValue: (e) => (e.false_alarm ? 'False alarm' : 'Confirmed'),
-        render: (e) => (e.false_alarm ? el('span', { className: 'pill-false', text: 'False alarm' }) : 'Confirmed'),
+        sortValue: (e) => (e.false_alarm ? 'False alarm' : e.level === 0 ? 'Info' : 'Confirmed'),
+        render: (e) => (e.false_alarm ? el('span', { className: 'pill-false', text: 'False alarm' }) : e.level === 0 ? 'Info' : 'Confirmed'),
       },
       ...(linkTrips
         ? [{ key: 'trip', label: 'Trip', sortValue: () => null, render: (e: DbEvent) => el('a', { text: 'Open', attrs: { href: hrefFor({ name: 'trip', param: e.trip_id }) } }) }]

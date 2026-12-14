@@ -1,9 +1,11 @@
 import { el } from '../../../src/ui/dom';
 import { displayName, statsFor } from '../analytics/metrics';
+import { offlineStats, oftenOfflineDrivers } from '../analytics/offline';
+import { loadWithOfflineWindow } from '../data/offlineWindow';
 import { canSeeFleet, type ViewFactory } from '../context';
 import { alertSettingsCard } from './alertSettings';
 import { hrefFor } from '../router';
-import { backLink, formatHours, kpi, loadInto, notice, pageHead, riskBadge } from '../ui/components';
+import { backLink, formatHours, formatPercent, kpi, loadInto, notice, offlineBadge, pageHead, riskBadge } from '../ui/components';
 import { eventsTable } from '../ui/eventsTable';
 import { breakdownPanel, trendPanel } from '../ui/fleetCharts';
 import { rangePicker } from '../ui/rangePicker';
@@ -29,14 +31,16 @@ export const driverDetailView: ViewFactory = (ctx, route) => {
       ctx.range.set(next);
       render();
     })));
-    loadInto(body, () => ctx.data.get(days), (data) => {
+    loadInto(body, () => loadWithOfflineWindow(ctx, days), ({ data, window }) => {
       const member = data.members.find((m) => m.id === driverId);
       const trips = data.trips.filter((t) => t.driver_id === driverId);
       const events = data.events.filter((e) => e.driver_id === driverId);
       if (!member && trips.length === 0) return [notice('This driver was not found in your company.', 'warn')];
       const name = member ? displayName(member) : 'Former member';
       const stats = statsFor(driverId, name, trips, events);
-      head.replaceChildren(pageHead(name, `Driver activity for the last ${days} days.`, riskBadge(stats.risk, stats.level), rangePicker(days, (next) => {
+      const offline = offlineStats(trips);
+      const often = oftenOfflineDrivers(window.trips, Date.now()).has(driverId);
+      head.replaceChildren(pageHead(name, `Driver activity for the last ${days} days.`, riskBadge(stats.risk, stats.level), often ? offlineBadge() : null, rangePicker(days, (next) => {
         ctx.range.set(next);
         render();
       })));
@@ -49,8 +53,22 @@ export const driverDetailView: ViewFactory = (ctx, route) => {
           kpi('Alerts per hour', stats.alertsPerHour.toFixed(2), `${stats.alerts} alerts`),
           kpi('Microsleeps', String(stats.microsleeps)),
           kpi('Phone use events', String(stats.phoneUse)),
+          kpi('Looking at phone', String(stats.lookingAtPhone)),
           kpi('Phone removed from stand', String(stats.deviceRemoved)),
           kpi('Fatigue average / max', `${stats.fatigueAvg.toFixed(0)} / ${stats.fatigueMax}`),
+        ),
+        el(
+          'section',
+          { className: 'panel' },
+          el('h2', { text: 'Offline driving' }),
+          el(
+            'div',
+            { className: 'grid grid-kpi' },
+            kpi('Trip time offline', formatPercent(offline.share), 'share of finished trips'),
+            kpi('Trips started offline', String(offline.tripsStartedOffline), `of ${stats.trips}`),
+            kpi('Offline stretches', String(offline.stretches), `${offline.tripsAffected} ${offline.tripsAffected === 1 ? 'trip' : 'trips'}`),
+          ),
+          el('p', { className: 'fine-print', text: 'While a phone has no connection the live view is unavailable. Trips are still recorded and sent later. A stretch counts from 10 seconds.' }),
         ),
         member && member.role === 'driver' ? alertSettingsCard(ctx, driverId, name) : null,
         el('div', { className: 'grid grid-two' }, trendPanel(trips, events, days, 'Alerts per hour by day'), breakdownPanel(events, 'Alerts by type')),

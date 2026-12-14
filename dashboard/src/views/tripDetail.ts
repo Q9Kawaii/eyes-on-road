@@ -3,6 +3,7 @@ import { displayName, tripHours } from '../analytics/metrics';
 import { type ViewFactory } from '../context';
 import { hrefFor } from '../router';
 import { backLink, formatHours, kpi, loadInto, notice, pageHead } from '../ui/components';
+import { formatElapsed } from '../analytics/timeline';
 import { eventsTable } from '../ui/eventsTable';
 import { timelineChart } from '../ui/timelineChart';
 
@@ -27,6 +28,7 @@ export const tripDetailView: ViewFactory = (ctx, route) => {
           kpi('Driving hours', trip.ended_at ? formatHours(tripHours(trip)) : 'In progress'),
           kpi('Confirmed alerts', String(confirmed)),
           kpi('False alarms', String(flagged)),
+          kpi('Time offline', trip.offline_ms > 0 ? formatElapsed(trip.offline_ms) : 'None', trip.started_offline ? 'started offline' : undefined),
           kpi('Fatigue average / max', `${trip.fatigue_score_avg ?? 0} / ${trip.fatigue_score_max ?? 0}`),
         ),
         el('section', { className: 'panel' }, el('h2', { text: 'Timeline' }), events.length === 0 ? el('p', { text: 'No events were recorded on this trip.' }) : timelineChart(trip, events)),
