@@ -133,6 +133,7 @@ export const liveScreen: ScreenFactory = (ctx) => {
       return;
     }
     baseline = result.baseline;
+    void ctx.storeBaseline(result.baseline);
     calibrationPanel.hidden = true;
     void startMonitoring();
   }
