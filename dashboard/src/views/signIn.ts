@@ -2,58 +2,102 @@ import type { AuthService } from '../../../src/sync/auth';
 import { button, el, field, input, replace } from '../../../src/ui/dom';
 import { notice } from '../ui/components';
 
-type Mode = 'signin' | 'signup';
+type Mode = 'password' | 'link' | 'forgot';
 
-/** Email and password sign in with a switch to account creation. */
-export function signInView(auth: AuthService, unavailable: boolean): HTMLElement {
+/** Where sign in redirects return to. */
+export function dashboardUrl(): string {
+  return `${location.origin}/dashboard/`;
+}
+
+/**
+ * Email and password sign in, Google, a one-time email link and password recovery.
+ * There is no public sign up: accounts are created by an administrator.
+ */
+export function signInView(auth: AuthService, unavailable: boolean, initialError: string | null = null): HTMLElement {
   const card = el('section', { className: 'auth-card' });
   const message = el('div', { attrs: { 'aria-live': 'polite' } });
-  let mode: Mode = 'signin';
+  let mode: Mode = 'password';
+  if (initialError) message.append(notice(initialError, 'error'));
+
+  const setMode = (next: Mode): void => {
+    mode = next;
+    message.replaceChildren();
+    draw();
+  };
+
+  const sent = (text: string): void => {
+    replace(
+      card,
+      el('h1', { text: 'Check your inbox' }),
+      el('p', { text }),
+      el('p', { className: 'fine-print', text: 'Open the message on this device and browser. The link works once and expires after a short time.' }),
+      button('Back to sign in', () => setMode('password'), 'button-secondary'),
+    );
+  };
 
   const draw = (): void => {
-    const signingUp = mode === 'signup';
     const email = input({ type: 'email', name: 'email', autocomplete: 'email', required: true, maxLength: 254 });
-    const password = input({ type: 'password', name: 'password', autocomplete: signingUp ? 'new-password' : 'current-password', required: true, maxLength: 128 });
-    const fullName = input({ name: 'name', autocomplete: 'name', required: true, maxLength: 120 });
-    const submit = el('button', { className: 'button-primary', text: signingUp ? 'Create account' : 'Sign in', attrs: { type: 'submit' } });
+    const password = input({ type: 'password', name: 'password', autocomplete: 'current-password', required: true, maxLength: 128 });
+    const submit = el('button', {
+      className: 'button-primary',
+      text: mode === 'password' ? 'Sign in' : mode === 'link' ? 'Email me a sign-in link' : 'Send reset link',
+      attrs: { type: 'submit' },
+    });
 
     const form = el(
       'form',
       { className: 'form', attrs: { novalidate: '' } },
-      signingUp ? field('Full name', fullName) : null,
       field('Email', email),
-      field('Password', password, signingUp ? 'At least 8 characters.' : undefined),
+      mode === 'password' ? field('Password', password) : null,
       submit,
     );
     form.addEventListener('submit', (event) => {
       event.preventDefault();
-      if (!form.reportValidity()) return;
-      submit.disabled = true;
       message.replaceChildren();
-      const run = signingUp ? auth.signUp(email.value, password.value, fullName.value) : auth.signIn(email.value, password.value);
+      submit.disabled = true;
+      const run =
+        mode === 'password'
+          ? auth.signIn(email.value, password.value)
+          : mode === 'link'
+            ? auth.signInWithEmailLink(email.value, dashboardUrl())
+            : auth.sendPasswordReset(email.value, dashboardUrl());
       void run.then((error) => {
         submit.disabled = false;
-        if (error) message.replaceChildren(notice(error, auth.state.signedIn ? 'info' : 'error'));
+        if (error) {
+          message.replaceChildren(notice(error, 'error'));
+          return;
+        }
+        if (mode === 'link') sent(`We sent a sign-in link to ${email.value.trim()}. New addresses get an account without access until an administrator assigns one.`);
+        else if (mode === 'forgot') sent(`If an account exists for ${email.value.trim()}, a link to set a new password is on its way.`);
       });
     });
+
+    const google = button('Continue with Google', () => {
+      message.replaceChildren();
+      void auth.signInWithGoogle(dashboardUrl()).then((error) => {
+        if (error) message.replaceChildren(notice(error, 'error'));
+      });
+    }, 'button-secondary');
 
     replace(
       card,
       el('h1', { text: 'EyesOnRoad Fleet Dashboard' }),
-      el('p', { text: signingUp ? 'Create an account to manage a fleet or join one as a driver.' : 'Sign in to review driver safety for your company.' }),
+      el('p', { text: mode === 'forgot' ? 'Enter your email and we will send a link to set a new password.' : 'Sign in to review driver safety for your company.' }),
       unavailable ? notice('The dashboard is not connected to a backend in this build.', 'warn') : null,
       form,
       message,
-      el(
-        'p',
-        { className: 'fine-print' },
-        signingUp ? 'Already have an account? ' : 'New here? ',
-        button(signingUp ? 'Sign in' : 'Create an account', () => {
-          mode = signingUp ? 'signin' : 'signup';
-          message.replaceChildren();
-          draw();
-        }, 'link-button'),
-      ),
+      mode === 'forgot'
+        ? el('p', { className: 'fine-print' }, button('Back to sign in', () => setMode('password'), 'link-button'))
+        : el(
+            'div',
+            { className: 'form' },
+            google,
+            mode === 'password'
+              ? button('Email me a sign-in link', () => setMode('link'), 'button-secondary')
+              : button('Use a password instead', () => setMode('password'), 'button-secondary'),
+            el('p', { className: 'fine-print' }, button('Forgot password?', () => setMode('forgot'), 'link-button')),
+          ),
+      el('p', { className: 'fine-print', text: 'Accounts are created by your administrator. Drivers sign in on the driver app with their Driver ID and PIN.' }),
     );
   };
   draw();
