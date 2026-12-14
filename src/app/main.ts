@@ -3,6 +3,7 @@ import '../styles/base.css';
 import '../styles/app.css';
 import '../styles/monitor.css';
 import { accountScreen } from '../ui/account';
+import { createBottomBar } from '../ui/bottomNav';
 import { calibrateScreen } from '../ui/calibrate';
 import { consentScreen } from '../ui/consent';
 import { driveScreen } from '../ui/drive';
@@ -41,6 +42,8 @@ const CAMERA_ROUTES: ReadonlySet<RouteName> = new Set(['setup', 'calibrate', 'dr
 function start(root: HTMLElement): void {
   const router = new Router(createWindowTarget());
   const ctx = createContext(router);
+  const bottomBar = createBottomBar(ctx);
+  document.body.append(bottomBar.element);
   let current: Screen | null = null;
   let currentRoute: RouteName | null = null;
   let updatePending = false;
@@ -69,6 +72,7 @@ function start(root: HTMLElement): void {
     current?.dispose?.();
     if (!CAMERA_ROUTES.has(route.name) && ctx.runtime.camera.state !== 'idle') ctx.runtime.stopCamera();
     currentRoute = route.name;
+    bottomBar.update(route.name);
     applyUpdateIfSafe();
     current = SCREENS[route.name](ctx, route);
     root.replaceChildren(current.element);

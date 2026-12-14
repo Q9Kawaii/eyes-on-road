@@ -967,3 +967,95 @@ progress {
   justify-content: flex-end;
   margin-top: var(--space-4);
 }
+
+/* Bottom navigation of the driver app */
+
+.bottom-bar {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 20;
+  padding-bottom: var(--safe-bottom);
+  padding-inline: var(--safe-left) var(--safe-right);
+  border-top: 1px solid var(--color-border);
+  background: var(--color-surface);
+  box-shadow: 0 -4px 16px rgb(15 23 42 / 0.06);
+}
+
+.bottom-bar[hidden],
+.bottom-install[hidden] {
+  display: none;
+}
+
+.bottom-install {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 2.75rem;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface-raised);
+}
+
+.bottom-install .button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 32px;
+}
+
+.bottom-nav {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  max-width: 40rem;
+  height: 3.5rem;
+  margin: 0 auto;
+}
+
+.bottom-nav-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.bottom-nav-item .icon {
+  width: 22px;
+  height: 22px;
+}
+
+.bottom-nav-item[aria-current='page'] {
+  color: var(--color-accent);
+  background: var(--color-accent-soft);
+  box-shadow: inset 0 3px 0 var(--color-accent);
+}
+
+.bottom-nav-item:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -3px;
+}
+
+/* Nothing hides under the bar. It is 3.5 rem tall, plus 2.75 rem for the install row on the home screen. */
+body.has-bottom-bar {
+  padding-bottom: calc(var(--safe-bottom) + 3.5rem);
+}
+
+body.has-bottom-bar.has-install-row {
+  padding-bottom: calc(var(--safe-bottom) + 6.25rem);
+}
+
+/* The install button lives in the bar on the home screen, so the page footer drops its copy there. */
+body[data-route='home'] .app-footer .install-slot {
+  display: none;
+}
+
+@media (min-width: 768px) {
+  .bottom-nav-item {
+    flex-direction: row;
+    gap: var(--space-2);
+    font-size: var(--text-sm);
+  }
+}

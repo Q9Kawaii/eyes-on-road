@@ -1,13 +1,6 @@
 import { button, el } from './dom';
-import { icon, type IconName } from './icons';
 import { inAppBanner } from './inAppBanner';
 import { page, statusPills, type ScreenFactory } from './screen';
-
-function navRow(name: IconName, label: string, onClick: () => void): HTMLButtonElement {
-  const row = button('', onClick, 'nav-row');
-  row.append(icon(name), el('span', { className: 'nav-row-label', text: label }), icon('chevronRight', 'nav-row-chevron'));
-  return row;
-}
 
 export const homeScreen: ScreenFactory = (ctx) => {
   const pills = statusPills(ctx);
@@ -46,17 +39,6 @@ export const homeScreen: ScreenFactory = (ctx) => {
       summary,
       button('Start trip', () => ctx.navigate({ name: 'setup' }), 'button-primary button-large'),
       recalibrate,
-    ),
-    el(
-      'nav',
-      { className: 'nav-list', attrs: { 'aria-label': 'More' } },
-      navRow('monitor', 'Live detection monitor', () => {
-        // Audio can only start inside a tap.
-        void ctx.alarm.unlock();
-        ctx.navigate({ name: 'live' });
-      }),
-      navRow('history', 'Trip history', () => ctx.navigate({ name: 'history' })),
-      navRow('settings', 'Settings', () => ctx.navigate({ name: 'settings' })),
     ),
     el('p', {
       className: 'fine-print',

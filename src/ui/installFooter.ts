@@ -48,8 +48,45 @@ function instructionsDialog(): HTMLDialogElement {
 }
 
 /**
- * Quiet footer for every screen but the drive screen: product name, the
- * assistive-tool note and, until the app is installed, an Install app button.
+ * An Install app button inside `host`. It opens the browser's install prompt when one is available
+ * and otherwise a dialog with the manual steps. It empties itself once the app is installed.
+ * `onChange` runs after every render with whether the button is showing.
+ */
+export function installControl(host: HTMLElement, dialogParent: HTMLElement, onChange?: (visible: boolean) => void): void {
+  const render = () => {
+    host.replaceChildren();
+    const visible = getInstallState() !== 'installed';
+    if (visible) {
+      const install = button('', () => {
+        if (getInstallState() === 'available') {
+          void promptInstall();
+          return;
+        }
+        const dialog = instructionsDialog();
+        dialogParent.append(dialog);
+        dialog.showModal();
+      }, 'button-secondary button-small');
+      install.setAttribute('aria-label', 'Install app');
+      install.append(icon('download'), el('span', { text: 'Install app' }));
+      host.append(install);
+    }
+    onChange?.(visible);
+  };
+  render();
+
+  const unsubscribe = onInstallChange(() => {
+    if (!host.isConnected) {
+      unsubscribe();
+      return;
+    }
+    render();
+  });
+}
+
+/**
+ * Quiet footer for every screen but the drive screen: the assistive-tool note and, until the app
+ * is installed, an Install app button. On the home screen the button moves to the bar above the
+ * navigation (see bottomNav.ts) and this copy is hidden by the stylesheet.
  */
 export function appFooter(): HTMLElement {
   const host = el('div', { className: 'install-slot' });
@@ -59,31 +96,6 @@ export function appFooter(): HTMLElement {
     el('p', { className: 'app-footer-note', text: 'EyesOnRoad is an assistive tool.' }),
     host,
   );
-
-  const render = () => {
-    host.replaceChildren();
-    if (getInstallState() === 'installed') return;
-    const install = button('', () => {
-      if (getInstallState() === 'available') {
-        void promptInstall();
-        return;
-      }
-      const dialog = instructionsDialog();
-      footer.append(dialog);
-      dialog.showModal();
-    }, 'button-secondary button-small');
-    install.setAttribute('aria-label', 'Install app');
-    install.append(icon('download'), el('span', { text: 'Install app' }));
-    host.append(install);
-  };
-  render();
-
-  const unsubscribe = onInstallChange(() => {
-    if (!footer.isConnected) {
-      unsubscribe();
-      return;
-    }
-    render();
-  });
+  installControl(host, footer);
   return footer;
 }
