@@ -167,9 +167,9 @@ export interface DriverStats {
   lastTrip: string | null;
 }
 
-export function displayName(profile: Pick<DbProfile, 'full_name'>): string {
+export function displayName(profile: Pick<DbProfile, 'full_name'> & { driver_code?: string | null }): string {
   const name = profile.full_name?.trim();
-  return name ? name : 'Unnamed driver';
+  return name ? name : profile.driver_code ? profile.driver_code : 'Unnamed driver';
 }
 
 /** Statistics for one driver. Average fatigue is weighted by trip duration. */
@@ -218,7 +218,7 @@ export function statsFor(id: string, name: string, trips: readonly DbTrip[], eve
 /** Statistics for every member who drives, including members without trips in the range. */
 export function driverTable(members: readonly DbProfile[], trips: readonly DbTrip[], events: readonly DbEvent[]): DriverStats[] {
   const ids = new Set(members.map((member) => member.id));
-  const rows = members.map((member) => statsFor(member.id, displayName(member), trips, events));
+  const rows = members.filter((member) => member.role === 'driver').map((member) => statsFor(member.id, displayName(member), trips, events));
   // Trips of people who have since left the company are still part of the fleet figures.
   for (const driverId of new Set(trips.map((trip) => trip.driver_id))) {
     if (!ids.has(driverId)) rows.push(statsFor(driverId, 'Former member', trips, events));
