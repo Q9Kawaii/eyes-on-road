@@ -293,16 +293,16 @@ function gazeCard(): CardView {
   const level2 = timerBar.addMarker(RULES.lookAwayMs / RULES.lookAwayLevel2Ms);
   card.body.append(
     state.element,
-    metricRow('Gaze off road score', gazeText, gazeBar),
+    metricRow('Gaze off baseline', gazeText, gazeBar),
     metricRow('Away for', timerText, timerBar),
-    el('p', { className: 'mon-hint', text: `Away when gaze score passes ${RULES.lookAwayGaze} or yaw passes ${RULES.lookAwayYawDeg}\u00b0.` }),
+    el('p', { className: 'mon-hint', text: `Away when gaze moves from your calibrated look by ${RULES.lookAwayGaze} or yaw passes ${RULES.lookAwayYawDeg}\u00b0.` }),
   );
   return {
     card,
     update({ s, frame, isActive }) {
       const face = frame.face;
-      gazeText.set(face ? fixed(face.gazeOff) : '--');
-      gazeBar.set(face ? face.gazeOff : 0, s.lookingAway ? 'warn' : 'ok');
+      gazeText.set(face ? fixed(s.gazeDelta) : '--');
+      gazeBar.set(face ? s.gazeDelta : 0, s.lookingAway ? 'warn' : 'ok');
       state.set(!s.faceVisible ? 'NO FACE' : s.lookingAway ? 'AWAY' : 'ROAD');
       state.tone(!s.faceVisible ? 'idle' : s.lookingAway ? 'warn' : 'ok');
       timerText.set(`${formatSeconds(s.awayMs)} / ${formatSeconds(s.awayLimitMs)}`);

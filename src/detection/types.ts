@@ -38,8 +38,12 @@ export interface FaceMetrics {
   yaw: number;
   pitch: number;
   roll: number;
-  /** 0 (looking ahead) to 1 (eyes fully off-axis). */
+  /** 0 (eyes on the camera axis) to 1 (fully off-axis): the larger of |gazeH| and |gazeV|. Absolute, not relative to a baseline. */
   gazeOff: number;
+  /** Signed horizontal eye direction from the blendshapes, -1 to 1. */
+  gazeH: number;
+  /** Signed vertical eye direction from the blendshapes, -1 to 1. */
+  gazeV: number;
   interOcularPx: number;
 }
 
@@ -81,4 +85,7 @@ export interface Baseline {
   marRest: number;
   pitch: number;
   yaw: number;
+  /** Typical eye direction while looking at the road. Gaze is measured relative to it, so an off-axis mount works. */
+  gazeH: number;
+  gazeV: number;
 }

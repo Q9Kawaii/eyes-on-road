@@ -111,6 +111,8 @@ export interface EngineDebugState {
   nodLimitMs: number;
 
   // Gaze.
+  /** Eye direction relative to the calibrated baseline. */
+  gazeDelta: number;
   lookingAway: boolean;
   awayMs: number;
   awayLimitMs: number;
@@ -167,6 +169,7 @@ export function createEngineDebugState(): EngineDebugState {
     pitchDelta: 0,
     nodMs: 0,
     nodLimitMs: 0,
+    gazeDelta: 0,
     lookingAway: false,
     awayMs: 0,
     awayLimitMs: 0,

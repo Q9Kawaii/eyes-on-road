@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DetectionEngine, type EngineUpdate } from './engine';
 import type { Baseline, DetectionEvent, DetectionEventType, FaceMetrics, FrameLight, Sensitivity } from './types';
 
-const BASELINE: Baseline = { earOpen: 0.3, marRest: 0.1, pitch: 0, yaw: 0 };
+const BASELINE: Baseline = { earOpen: 0.3, marRest: 0.1, pitch: 0, yaw: 0, gazeH: 0, gazeV: 0 };
 const STEP = 33;
 const BRIGHT: FrameLight = { mean: 120, stdDev: 40 };
 
@@ -17,6 +17,8 @@ function face(overrides: Partial<FaceMetrics> = {}): FaceMetrics {
     pitch: 0,
     roll: 0,
     gazeOff: 0,
+    gazeH: 0,
+    gazeV: 0,
     interOcularPx: 120,
     ...overrides,
   };
@@ -38,11 +40,11 @@ interface Harness {
   run: (ms: number, f: FaceMetrics | null, extra?: RunExtra) => void;
 }
 
-function harness(sensitivity: Sensitivity = 'medium'): Harness {
+function harness(sensitivity: Sensitivity = 'medium', baseline: Baseline = BASELINE): Harness {
   let n = 0;
   const engine = new DetectionEngine({
     tripId: 'trip-1',
-    baseline: BASELINE,
+    baseline,
     sensitivity,
     epochOffsetMs: Date.UTC(2026, 0, 1),
     createId: () => `id-${(n += 1)}`,
@@ -305,7 +307,19 @@ describe('look away', () => {
 
   it('triggers on gaze off the road', () => {
     const h = harness();
-    h.run(3800, face({ gazeOff: 0.8 }));
+    h.run(3800, face({ gazeH: 0.8 }));
+    expect(count(h.started, 'LOOK_AWAY')).toBe(1);
+  });
+
+  it('measures gaze relative to the calibrated gaze, so an off-axis mount does not alert', () => {
+    const h = harness('medium', { ...BASELINE, gazeH: 0.6, gazeV: -0.2 });
+    h.run(8000, face({ gazeH: 0.6, gazeV: -0.2, gazeOff: 0.6 }));
+    expect(count(h.started, 'LOOK_AWAY')).toBe(0);
+  });
+
+  it('alerts when the eyes move away from the calibrated gaze', () => {
+    const h = harness('medium', { ...BASELINE, gazeH: 0.6, gazeV: 0 });
+    h.run(3800, face({ gazeH: 0, gazeV: 0 }));
     expect(count(h.started, 'LOOK_AWAY')).toBe(1);
   });
 

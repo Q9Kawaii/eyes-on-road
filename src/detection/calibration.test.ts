@@ -13,6 +13,8 @@ function face(overrides: Partial<FaceMetrics> = {}): FaceMetrics {
     pitch: -3,
     roll: 0,
     gazeOff: 0,
+    gazeH: 0,
+    gazeV: 0,
     interOcularPx: 120,
     ...overrides,
   };
@@ -30,7 +32,7 @@ describe('computeBaseline', () => {
   it('returns medians of each metric', () => {
     const faces = Array.from({ length: 100 }, () => face());
     const result = computeBaseline(faces, 100);
-    expect(result).toEqual({ ok: true, baseline: { earOpen: 0.3, marRest: 0.05, pitch: -3, yaw: 2 } });
+    expect(result).toEqual({ ok: true, baseline: { earOpen: 0.3, marRest: 0.05, pitch: -3, yaw: 2, gazeH: 0, gazeV: 0 } });
   });
 
   it('ignores blink and outlier frames', () => {
@@ -51,6 +53,19 @@ describe('computeBaseline', () => {
   it('accepts exactly 30 percent missing', () => {
     const faces = Array.from({ length: 70 }, () => face());
     expect(computeBaseline(faces, 100).ok).toBe(true);
+  });
+
+  it('stores the median gaze direction as the baseline gaze', () => {
+    const faces = Array.from({ length: 100 }, () => face({ gazeH: 0.4, gazeV: -0.1 }));
+    const result = computeBaseline(faces, 100);
+    expect(result.ok && result.baseline.gazeH).toBeCloseTo(0.4, 5);
+    expect(result.ok && result.baseline.gazeV).toBeCloseTo(-0.1, 5);
+  });
+
+  it('rejects a phone mounted too far to the side', () => {
+    expect(computeBaseline(Array.from({ length: 100 }, () => face({ yaw: 50 })), 100)).toEqual({ ok: false, reason: 'ANGLE_TOO_WIDE' });
+    expect(computeBaseline(Array.from({ length: 100 }, () => face({ yaw: -46 })), 100)).toEqual({ ok: false, reason: 'ANGLE_TOO_WIDE' });
+    expect(computeBaseline(Array.from({ length: 100 }, () => face({ yaw: 45 })), 100).ok).toBe(true);
   });
 
   it('rejects too few samples', () => {

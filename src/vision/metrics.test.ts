@@ -5,6 +5,7 @@ import {
   RIGHT_EYE,
   computeFaceMetrics,
   eyeAspectRatio,
+  gazeDirection,
   gazeOffScore,
   headPoseFromMatrix,
   interOcularDistance,
@@ -152,6 +153,15 @@ describe('headPoseFromMatrix', () => {
 
   it('rejects malformed matrices', () => {
     expect(() => headPoseFromMatrix([1, 2, 3])).toThrow(RangeError);
+  });
+});
+
+describe('gazeDirection', () => {
+  const shape = (categoryName: string, score: number) => ({ categoryName, score });
+
+  it('keeps the sign of each axis', () => {
+    expect(gazeDirection([shape('eyeLookInLeft', 0.6), shape('eyeLookOutRight', 0.6), shape('eyeLookDownLeft', 0.2), shape('eyeLookDownRight', 0.2)])).toEqual({ h: -0.6, v: -0.2 });
+    expect(gazeDirection([shape('eyeLookOutLeft', 0.4), shape('eyeLookInRight', 0.4)]).h).toBeCloseTo(0.4, 5);
   });
 });
 

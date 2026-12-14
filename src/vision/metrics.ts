@@ -92,11 +92,16 @@ export function blendshapeScore(shapes: readonly BlendshapeScore[], name: string
  * Takes the larger of the horizontal and vertical components.
  */
 export function gazeOffScore(shapes: readonly BlendshapeScore[]): number {
+  const { h, v } = gazeDirection(shapes);
+  return Math.min(1, Math.max(Math.abs(h), Math.abs(v)));
+}
+
+/** Signed eye direction from the blendshapes: h is positive to one side, v is positive upwards. */
+export function gazeDirection(shapes: readonly BlendshapeScore[]): { h: number; v: number } {
   const s = (name: string): number => blendshapeScore(shapes, name);
-  const horizontal = (s('eyeLookOutLeft') + s('eyeLookInRight') - s('eyeLookInLeft') - s('eyeLookOutRight')) / 2;
-  const vertical =
-    (s('eyeLookUpLeft') + s('eyeLookUpRight') - s('eyeLookDownLeft') - s('eyeLookDownRight')) / 2;
-  return Math.min(1, Math.max(Math.abs(horizontal), Math.abs(vertical)));
+  const h = (s('eyeLookOutLeft') + s('eyeLookInRight') - s('eyeLookInLeft') - s('eyeLookOutRight')) / 2;
+  const v = (s('eyeLookUpLeft') + s('eyeLookUpRight') - s('eyeLookDownLeft') - s('eyeLookDownRight')) / 2;
+  return { h, v };
 }
 
 export interface FaceInput {
@@ -111,6 +116,7 @@ export function computeFaceMetrics({ landmarks, matrix, blendshapes, dims }: Fac
   const earLeft = eyeAspectRatio(landmarks, LEFT_EYE, dims);
   const earRight = eyeAspectRatio(landmarks, RIGHT_EYE, dims);
   const pose = headPoseFromMatrix(matrix);
+  const gaze = gazeDirection(blendshapes);
   return {
     ear: (earLeft + earRight) / 2,
     earLeft,
@@ -121,6 +127,8 @@ export function computeFaceMetrics({ landmarks, matrix, blendshapes, dims }: Fac
     pitch: pose.pitch,
     roll: pose.roll,
     gazeOff: gazeOffScore(blendshapes),
+    gazeH: gaze.h,
+    gazeV: gaze.v,
     interOcularPx: interOcularDistance(landmarks, dims),
   };
 }

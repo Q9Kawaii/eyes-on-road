@@ -13,6 +13,8 @@ function face(overrides: Partial<FaceMetrics> = {}): FaceMetrics {
     pitch: 0,
     roll: 0,
     gazeOff: 0,
+    gazeH: 0,
+    gazeV: 0,
     interOcularPx: 100,
     ...overrides,
   };

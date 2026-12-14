@@ -5,8 +5,10 @@ export const MAX_MISSING_FACE_RATIO = 0.3;
 export const MIN_SAMPLES = 30;
 /** An open-eye baseline below this indicates the eyes were closed or the landmarks were poor. */
 export const MIN_OPEN_EAR = 0.15;
+/** Median head yaw beyond this means the phone is mounted too far to the side to see both eyes reliably. */
+export const MAX_CALIBRATION_YAW_DEG = 45;
 
-export type CalibrationFailure = 'TOO_FEW_SAMPLES' | 'FACE_MISSING' | 'EYES_NOT_OPEN';
+export type CalibrationFailure = 'TOO_FEW_SAMPLES' | 'FACE_MISSING' | 'EYES_NOT_OPEN' | 'ANGLE_TOO_WIDE';
 
 export type CalibrationResult =
   | { ok: true; baseline: Baseline }
@@ -57,13 +59,17 @@ export function computeBaseline(faces: readonly FaceMetrics[], totalSamples: num
   if (missing > MAX_MISSING_FACE_RATIO) return { ok: false, reason: 'FACE_MISSING' };
   const earOpen = median(faces.map((f) => f.ear));
   if (earOpen < MIN_OPEN_EAR) return { ok: false, reason: 'EYES_NOT_OPEN' };
+  const yaw = median(faces.map((f) => f.yaw));
+  if (Math.abs(yaw) > MAX_CALIBRATION_YAW_DEG) return { ok: false, reason: 'ANGLE_TOO_WIDE' };
   return {
     ok: true,
     baseline: {
       earOpen,
       marRest: median(faces.map((f) => f.mar)),
       pitch: median(faces.map((f) => f.pitch)),
-      yaw: median(faces.map((f) => f.yaw)),
+      yaw,
+      gazeH: median(faces.map((f) => f.gazeH)),
+      gazeV: median(faces.map((f) => f.gazeV)),
     },
   };
 }

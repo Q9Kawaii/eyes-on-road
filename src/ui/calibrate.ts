@@ -6,6 +6,7 @@ import { page, type ScreenFactory } from './screen';
 export const FAILURE_TEXT: Record<CalibrationFailure, string> = {
   TOO_FEW_SAMPLES: 'Not enough camera frames were captured. Close other apps that use the camera and try again.',
   FACE_MISSING: 'Your face was not visible for too much of the time. Adjust the camera and try again.',
+  ANGLE_TOO_WIDE: 'The phone is too far to the side. Move it closer to the centre of the windscreen so it can see both eyes.',
   EYES_NOT_OPEN: 'Your eyes looked closed. Look at the road with your eyes open naturally and try again.',
 };
 
@@ -20,7 +21,7 @@ export const calibrateScreen: ScreenFactory = (ctx, route) => {
   const frame = el('div', { className: 'preview-frame preview-small' });
   const instruction = el('p', {
     className: 'lead',
-    text: 'Sit as you normally drive. Look at the road normally, with your eyes open naturally.',
+    text: 'Mount the phone where it will stay. Sit as you drive and look at the road ahead, not at the phone.',
   });
   const outdatedNote = ctx.store.state.baselineOutdated && !replacing
     ? el('p', {

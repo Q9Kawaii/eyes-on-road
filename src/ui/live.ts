@@ -68,7 +68,7 @@ export const liveScreen: ScreenFactory = (ctx) => {
   // Calibration panel, shown when there is no stored calibration or on request.
   const calibrationText = el('p', {
     className: 'lead',
-    text: 'Sit as you normally drive and look ahead with your eyes open naturally. This takes 10 seconds and is remembered for your trips.',
+    text: 'Mount the phone where it will stay. Sit as you drive and look at the road ahead, not at the phone. This takes 10 seconds and is remembered for your trips.',
   });
   const countdown = el('p', { className: 'countdown', attrs: { role: 'timer', 'aria-live': 'off' } });
   const progress = el('progress', { attrs: { max: '100', value: '0', 'aria-label': 'Calibration progress' } });

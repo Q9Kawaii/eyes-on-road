@@ -6,6 +6,7 @@ import { Perclos } from './perclos';
 import { PhoneUseDetector } from './phoneUse';
 import { Sustain } from './sustain';
 import type {
+  FaceMetrics,
   AlertLevel,
   Baseline,
   DetectionEvent,
@@ -202,7 +203,7 @@ export class DetectionEngine {
     // Looking away from the road.
     const away =
       face !== null &&
-      (Math.abs(face.yaw - this.baseline.yaw) > RULES.lookAwayYawDeg || face.gazeOff >= RULES.lookAwayGaze);
+      (Math.abs(face.yaw - this.baseline.yaw) > RULES.lookAwayYawDeg || this.gazeDeviation(face) >= RULES.lookAwayGaze);
     const awayMs = this.lookAway.update(t, away);
     let awayLevel: AlertLevel | null = null;
     if (awayMs >= RULES.lookAwayLevel2Ms * f) awayLevel = 2;
@@ -350,6 +351,7 @@ export class DetectionEngine {
     while (this.yawnLog.length > 0 && (this.yawnLog[0] ?? t) < yawnCutoff) this.yawnLog.shift();
     d.yawnsRecent = this.yawnLog.length;
 
+    d.gazeDelta = face ? this.gazeDeviation(face) : 0;
     d.yawDelta = face ? face.yaw - this.baseline.yaw : 0;
     d.pitchDelta = face ? face.pitch - this.baseline.pitch : 0;
     d.nodMs = v.nodMs;
@@ -501,7 +503,7 @@ export class DetectionEngine {
       case 'HEAD_NOD':
         return { pitchDelta: round((face?.pitch ?? 0) - this.baseline.pitch) };
       case 'LOOK_AWAY':
-        return { yawDelta: round((face?.yaw ?? 0) - this.baseline.yaw), gazeOff: round(face?.gazeOff ?? 0) };
+        return { yawDelta: round((face?.yaw ?? 0) - this.baseline.yaw), gazeOff: round(face ? this.gazeDeviation(face) : 0) };
       case 'FATIGUE':
         return { perclos: round(this.perclos.value()), score: Math.round(this.score) };
       case 'PHONE_USE':
@@ -513,6 +515,11 @@ export class DetectionEngine {
       default:
         return {};
     }
+  }
+
+  /** How far the eyes point from where they pointed during calibration, 0 to 2. Independent of where the camera is mounted. */
+  private gazeDeviation(face: FaceMetrics): number {
+    return Math.max(Math.abs(face.gazeH - this.baseline.gazeH), Math.abs(face.gazeV - this.baseline.gazeV));
   }
 
   /** Closes open events and clears timers after a long gap (for example the app was suspended). */

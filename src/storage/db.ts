@@ -21,9 +21,9 @@ export interface AppSettings {
 
 /**
  * Version of the calibration baseline. Raise it when the measurements change in a way that
- * makes older baselines inaccurate. Version 2 follows the move to 320 px analysis frames.
+ * makes older baselines inaccurate. Version 2 followed the move to 320 px analysis frames. Version 3 adds the gaze baseline, so gaze is measured relative to the mount.
  */
-export const BASELINE_VERSION = 2;
+export const BASELINE_VERSION = 3;
 
 export interface StoredBaseline {
   baseline: Baseline;
