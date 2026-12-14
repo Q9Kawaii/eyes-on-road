@@ -16,7 +16,7 @@ import { WakeLockManager } from '../platform/wakeLock';
 import { Emitter } from '../shared/emitter';
 import type { AppSettings, TripRecord } from '../storage/db';
 import { listEventsForTrip, saveEvent, saveTrip } from '../storage/trips';
-import { getFaceDelegate } from '../vision/landmarker';
+import { getFaceDelegate } from '../vision/delegate';
 import { flagFalseAlarm } from './feedback';
 import type { MonitorEnvironment, MonitorFeed, MonitorSource } from './monitorFeed';
 import type { Outbox } from '../sync/outbox';
@@ -131,8 +131,7 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
 
     this.pipeline = new DetectionPipeline({
       video: runtime.video,
-      landmarker: models.landmarker,
-      phoneDetector: models.phoneDetector,
+      vision: models.landmarker,
       engine: this.engine,
       onUpdate: (update) => this.handleUpdate(update.started, update.ended),
       onFrame: (ms, now) => this.quality.report(ms, now),

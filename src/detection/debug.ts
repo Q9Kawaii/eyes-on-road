@@ -34,7 +34,16 @@ export interface DebugFrame {
   phoneAvailable: boolean;
   videoWidth: number;
   videoHeight: number;
+  /** Average total cost of a frame: worker inference plus main thread work. */
   processingMs: number;
+  /** Average time the models took, in the worker. Zero when they run on the main thread. */
+  workerMs: number;
+  /** Average main thread time per frame, including the models when they run there. */
+  mainMs: number;
+  /** Camera frames skipped because the previous frame was still being analysed. */
+  droppedFrames: number;
+  /** Where the models run, or null before the first frame. */
+  backend: 'worker' | 'main' | null;
   fps: number;
 }
 
@@ -49,6 +58,10 @@ export function createDebugFrame(): DebugFrame {
     videoWidth: 0,
     videoHeight: 0,
     processingMs: 0,
+    workerMs: 0,
+    mainMs: 0,
+    droppedFrames: 0,
+    backend: null,
     fps: 0,
   };
 }

@@ -6,7 +6,7 @@ import { DetectionEngine } from '../detection/engine';
 import { DetectionPipeline } from '../detection/pipeline';
 import type { Baseline, DetectionEventType, Sensitivity } from '../detection/types';
 import { AdaptiveQuality } from '../platform/performance';
-import { getFaceDelegate } from '../vision/landmarker';
+import { getFaceDelegate } from '../vision/delegate';
 import type { MonitorEnvironment, MonitorFeed, MonitorSource } from './monitorFeed';
 import type { VisionRuntime } from './runtime';
 
@@ -56,8 +56,7 @@ export class LiveSession implements MonitorSource {
     this.running = true;
     this.pipeline = new DetectionPipeline({
       video: runtime.video,
-      landmarker: models.landmarker,
-      phoneDetector: models.phoneDetector,
+      vision: models.landmarker,
       engine: this.engine,
       onUpdate: (update) => {
         for (const event of update.started) this.alerts.handleStart(event.id, event.type, event.level);

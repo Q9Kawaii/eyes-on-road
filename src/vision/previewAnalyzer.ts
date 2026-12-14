@@ -1,7 +1,9 @@
-import type { FaceLandmarker } from '@mediapipe/tasks-vision';
 import type { FaceMetrics } from '../detection/types';
+import { FrameDecoder } from './decode';
 import { FrameQualitySampler } from './frameQuality';
-import { computeFaceMetrics, OUTER_EYE_CORNERS } from './metrics';
+import { FrameScheduler, IntervalGate } from './frameScheduler';
+import { OUTER_EYE_CORNERS } from './metrics';
+import type { VisionBackend } from './protocol';
 
 export interface PreviewFrame {
   /** performance.now() time of the frame. */
@@ -13,28 +15,33 @@ export interface PreviewFrame {
 }
 
 const DEFAULT_INTERVAL_MS = 80;
-const LIGHT_EVERY = 4;
+const LIGHT_EVERY_MS = 400;
 
 /**
  * Lightweight face analysis loop used while positioning the camera and during
- * calibration, before a trip engine exists. Frames are analysed and discarded.
+ * calibration, before a trip engine exists. It uses the same vision backend and
+ * frame size as a trip, so the calibration matches what detection later sees.
+ * Frames are analysed and discarded.
  */
 export class PreviewAnalyzer {
   private readonly sampler = new FrameQualitySampler();
+  private readonly decoder = new FrameDecoder();
+  private readonly scheduler: FrameScheduler;
+  private readonly lightGate = new IntervalGate(LIGHT_EVERY_MS);
   private running = false;
   private handle = 0;
-  private lastAt = Number.NEGATIVE_INFINITY;
   private lastVideoTime = -1;
   private lastTimestamp = 0;
-  private count = 0;
   private luminance: number | null = null;
 
   constructor(
     private readonly video: HTMLVideoElement,
-    private readonly landmarker: FaceLandmarker,
+    private readonly vision: VisionBackend,
     private readonly onFrame: (frame: PreviewFrame) => void,
-    private readonly intervalMs: number = DEFAULT_INTERVAL_MS,
-  ) {}
+    intervalMs: number = DEFAULT_INTERVAL_MS,
+  ) {
+    this.scheduler = new FrameScheduler(intervalMs);
+  }
 
   start(): void {
     if (this.running) return;
@@ -60,38 +67,32 @@ export class PreviewAnalyzer {
     if (!this.running) return;
     const now = performance.now();
     const ready = this.video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
-    if (ready && now - this.lastAt >= this.intervalMs && this.video.currentTime !== this.lastVideoTime) {
-      this.lastAt = now;
+    if (ready && this.video.currentTime !== this.lastVideoTime && this.scheduler.tryStart(now)) {
       this.lastVideoTime = this.video.currentTime;
-      this.analyze(now);
+      void this.analyze(now);
     }
     this.schedule();
   };
 
-  private analyze(now: number): void {
+  private async analyze(now: number): Promise<void> {
     const t = Math.max(now, this.lastTimestamp + 1);
     this.lastTimestamp = t;
-    this.count += 1;
-    if (this.count % LIGHT_EVERY === 1) this.luminance = this.sampler.sample(this.video)?.mean ?? this.luminance;
+    if (this.lightGate.due(now)) this.luminance = this.sampler.sample(this.video)?.mean ?? this.luminance;
 
     let face: FaceMetrics | null = null;
     let center: PreviewFrame['center'] = null;
     try {
-      const result = this.landmarker.detectForVideo(this.video, t);
-      const landmarks = result.faceLandmarks[0];
-      const matrix = result.facialTransformationMatrixes?.[0]?.data;
-      if (landmarks && matrix) {
-        face = computeFaceMetrics({
-          landmarks,
-          matrix,
-          blendshapes: result.faceBlendshapes?.[0]?.categories ?? [],
-          dims: { width: this.video.videoWidth, height: this.video.videoHeight },
-        });
-        const [a, b] = OUTER_EYE_CORNERS.map((i) => landmarks[i]);
-        if (a && b) center = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      const frame = await this.vision.analyze(this.video, t, false);
+      if (!this.running) return;
+      if (frame) {
+        face = this.decoder.face(frame, this.video.videoWidth, this.video.videoHeight);
+        const [a, b] = OUTER_EYE_CORNERS.map((i) => this.decoder.landmarks[i]);
+        if (face && a && b) center = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
       }
     } catch {
       face = null;
+    } finally {
+      this.scheduler.finish();
     }
     this.onFrame({ t, face, center, luminance: this.luminance, frameWidth: this.video.videoWidth });
   }

@@ -1,15 +1,19 @@
-import type { FaceLandmarker, ObjectDetector } from '@mediapipe/tasks-vision';
-import { CameraManager } from '../camera/CameraManager';
+import { CameraManager, MAX_CAMERA_FPS } from '../camera/CameraManager';
 import type { CameraDevice } from '../camera/devices';
 import type { QualityProfile } from '../platform/performance';
-import { createFaceLandmarker } from '../vision/landmarker';
-import { createPhoneDetector } from '../vision/phoneDetector';
+import type { VisionBackend } from '../vision/protocol';
+import { absolute, WorkerBackend, workerSupported } from '../vision/workerBackend';
 
 export interface VisionModels {
-  landmarker: FaceLandmarker;
-  /** Null when the object model could not be loaded; detection then runs without phone checks. */
-  phoneDetector: ObjectDetector | null;
+  /**
+   * Face landmarks and phone detection, in a worker when the browser allows it.
+   * `phoneAvailable` is false when the object model could not be loaded;
+   * detection then runs without phone checks.
+   */
+  landmarker: VisionBackend;
 }
+
+const BASE = import.meta.env.BASE_URL;
 
 const VIDEO_READY_TIMEOUT_MS = 8000;
 
@@ -80,7 +84,7 @@ export class VisionRuntime {
       await track.applyConstraints({
         width: { ideal: profile.width },
         height: { ideal: profile.height },
-        frameRate: { ideal: profile.fps },
+        frameRate: { ideal: profile.cameraFps, max: MAX_CAMERA_FPS },
       });
     } catch {
       // The pipeline frame cap still reduces the load.
@@ -88,9 +92,22 @@ export class VisionRuntime {
   }
 
   private async createModels(): Promise<VisionModels> {
-    const landmarker = await createFaceLandmarker();
-    const phoneDetector = await createPhoneDetector().catch(() => null);
-    return { landmarker, phoneDetector };
+    if (workerSupported()) {
+      try {
+        const paths = {
+          wasm: absolute(`${BASE}mediapipe-wasm`),
+          faceModel: absolute(`${BASE}models/face_landmarker.task`),
+          objectModel: absolute(`${BASE}models/efficientdet_lite0.tflite`),
+        };
+        return { landmarker: await WorkerBackend.create(paths, true) };
+      } catch (error) {
+        // Fall through to the main thread: slower for the interface, but detection still works.
+        console.warn('The vision worker could not start; running on the main thread.', error);
+      }
+    }
+    // Loaded on demand, so the large MediaPipe bundle stays out of the main script when the worker is used.
+    const { MainThreadBackend } = await import('../vision/mainBackend');
+    return { landmarker: await MainThreadBackend.create() };
   }
 
   private waitForVideo(): Promise<void> {
