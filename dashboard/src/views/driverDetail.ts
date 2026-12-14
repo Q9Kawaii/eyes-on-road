@@ -8,6 +8,7 @@ import { hrefFor } from '../router';
 import { backLink, formatHours, formatPercent, kpi, loadInto, notice, offlineBadge, pageHead, riskBadge } from '../ui/components';
 import { eventsTable } from '../ui/eventsTable';
 import { breakdownPanel, trendPanel } from '../ui/fleetCharts';
+import { LiveDots } from '../ui/liveDots';
 import { rangePicker } from '../ui/rangePicker';
 import { tripsTable } from '../ui/tripsTable';
 
@@ -25,7 +26,10 @@ export const driverDetailView: ViewFactory = (ctx, route) => {
     return { element };
   }
 
+  const dots = new LiveDots(ctx);
+
   const render = (): void => {
+    dots.reset();
     const days = ctx.range.get();
     head.replaceChildren(pageHead('Driver', null, rangePicker(days, (next) => {
       ctx.range.set(next);
@@ -40,7 +44,7 @@ export const driverDetailView: ViewFactory = (ctx, route) => {
       const stats = statsFor(driverId, name, trips, events);
       const offline = offlineStats(trips);
       const often = oftenOfflineDrivers(window.trips, Date.now()).has(driverId);
-      head.replaceChildren(pageHead(name, `Driver activity for the last ${days} days.`, riskBadge(stats.risk, stats.level), often ? offlineBadge() : null, rangePicker(days, (next) => {
+      head.replaceChildren(pageHead(name, `Driver activity for the last ${days} days.`, riskBadge(stats.risk, stats.level), often ? offlineBadge() : null, dots.dot(driverId, 'badge'), rangePicker(days, (next) => {
         ctx.range.set(next);
         render();
       })));
@@ -83,5 +87,5 @@ export const driverDetailView: ViewFactory = (ctx, route) => {
     }, `Loading the last ${days} days`);
   };
   render();
-  return { element };
+  return { element, dispose: () => dots.dispose() };
 };

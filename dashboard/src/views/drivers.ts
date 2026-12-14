@@ -7,6 +7,7 @@ import { canSeeFleet, type ViewFactory } from '../context';
 import { hrefFor } from '../router';
 import { formatHours, formatPercent, loadInto, notice, offlineBadge, pageHead, riskBadge } from '../ui/components';
 import { downloadText } from '../ui/download';
+import { LiveDots } from '../ui/liveDots';
 import { rangePicker } from '../ui/rangePicker';
 import { sortableTable } from '../ui/table';
 
@@ -21,7 +22,10 @@ export const driversView: ViewFactory = (ctx) => {
     return { element };
   }
 
+  const dots = new LiveDots(ctx);
+
   const render = (): void => {
+    dots.reset();
     const days = ctx.range.get();
     head.replaceChildren(pageHead('Drivers', 'Risk, alerts and driving time for every driver, sorted by risk.', rangePicker(days, (next) => {
       ctx.range.set(next);
@@ -40,7 +44,7 @@ export const driversView: ViewFactory = (ctx) => {
             key: 'name',
             label: 'Driver',
             sortValue: (r) => r.name,
-            render: (r) => el('a', { text: r.name, attrs: { href: hrefFor({ name: 'driver', param: r.id }) } }),
+            render: (r) => el('span', { className: 'lv-name' }, el('a', { text: r.name, attrs: { href: hrefFor({ name: 'driver', param: r.id }) } }), dots.dot(r.id)),
           },
           { key: 'trips', label: 'Trips', numeric: true, sortValue: (r) => r.trips },
           { key: 'hours', label: 'Hours', numeric: true, sortValue: (r) => r.hours, render: (r) => formatHours(r.hours) },
@@ -84,5 +88,5 @@ export const driversView: ViewFactory = (ctx) => {
     }, `Loading the last ${days} days`);
   };
   render();
-  return { element };
+  return { element, dispose: () => dots.dispose() };
 };
