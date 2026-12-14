@@ -23,6 +23,12 @@ describe('redirectFor', () => {
     expect(redirectFor({ name: 'drive' }, ready)).toBeNull();
   });
 
+  it('lets the live monitor open without a calibration or an open camera, but not without consent', () => {
+    const state = { hasConsent: true, cameraActive: false, hasBaseline: false };
+    expect(redirectFor({ name: 'live' }, state)).toBeNull();
+    expect(redirectFor({ name: 'live' }, { ...state, hasConsent: false })).toEqual({ name: 'consent' });
+  });
+
   it('lets history and settings open without a camera', () => {
     const state = { hasConsent: true, cameraActive: false, hasBaseline: false };
     expect(redirectFor({ name: 'history' }, state)).toBeNull();

@@ -1,12 +1,14 @@
 import { registerSW } from 'virtual:pwa-register';
 import '../styles/base.css';
 import '../styles/app.css';
+import '../styles/monitor.css';
 import { accountScreen } from '../ui/account';
 import { calibrateScreen } from '../ui/calibrate';
 import { consentScreen } from '../ui/consent';
 import { driveScreen } from '../ui/drive';
 import { historyScreen, tripDetailScreen } from '../ui/history';
 import { homeScreen } from '../ui/home';
+import { liveScreen } from '../ui/live';
 import type { Screen, ScreenFactory } from '../ui/screen';
 import { settingsScreen } from '../ui/settings';
 import { setupScreen } from '../ui/setup';
@@ -25,11 +27,12 @@ const SCREENS: Record<RouteName, ScreenFactory> = {
   drive: driveScreen,
   summary: summaryScreen,
   history: historyScreen,
+  live: liveScreen,
   trip: tripDetailScreen,
   settings: settingsScreen,
 };
 
-const CAMERA_ROUTES: ReadonlySet<RouteName> = new Set(['setup', 'calibrate', 'drive']);
+const CAMERA_ROUTES: ReadonlySet<RouteName> = new Set(['setup', 'calibrate', 'drive', 'live']);
 
 function start(root: HTMLElement): void {
   const router = new Router(createWindowTarget());

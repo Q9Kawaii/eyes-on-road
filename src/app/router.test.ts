@@ -24,6 +24,7 @@ describe('parseHash', () => {
     expect(parseHash('#/setup')).toEqual({ name: 'setup' });
     expect(parseHash('#/drive')).toEqual({ name: 'drive' });
     expect(parseHash('#/history')).toEqual({ name: 'history' });
+    expect(parseHash('#/live')).toEqual({ name: 'live' });
   });
 
   it('reads trip ids and decodes them', () => {

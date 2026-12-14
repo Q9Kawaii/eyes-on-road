@@ -7,6 +7,7 @@ export type RouteName =
   | 'drive'
   | 'summary'
   | 'history'
+  | 'live'
   | 'trip'
   | 'settings';
 
@@ -16,7 +17,7 @@ export interface Route {
   param?: string;
 }
 
-const SIMPLE: ReadonlySet<string> = new Set(['consent', 'account', 'setup', 'calibrate', 'drive', 'history', 'settings']);
+const SIMPLE: ReadonlySet<string> = new Set(['consent', 'account', 'setup', 'calibrate', 'drive', 'history', 'live', 'settings']);
 
 export const HOME: Route = { name: 'home' };
 
