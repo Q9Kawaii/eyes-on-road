@@ -1,17 +1,20 @@
 import { ObjectDetector, type Detection } from '@mediapipe/tasks-vision';
 import type { PhoneBox } from '../detection/debug';
-import { getVisionFileset } from './landmarker';
+import { getVisionFileset, type VisionFileset } from './landmarker';
 
 export const OBJECT_MODEL_PATH = `${import.meta.env.BASE_URL}models/efficientdet_lite0.tflite`;
 
 /** Minimum score for a cell phone detection to count. */
 export const PHONE_MIN_SCORE = 0.5;
 
-export async function createPhoneDetector(): Promise<ObjectDetector> {
-  const fileset = await getVisionFileset();
+export async function createPhoneDetector(
+  fileset: VisionFileset | Promise<VisionFileset> = getVisionFileset(),
+  modelPath: string = OBJECT_MODEL_PATH,
+): Promise<ObjectDetector> {
+  const resolved = await fileset;
   const create = (delegate: 'GPU' | 'CPU') =>
-    ObjectDetector.createFromOptions(fileset, {
-      baseOptions: { modelAssetPath: OBJECT_MODEL_PATH, delegate },
+    ObjectDetector.createFromOptions(resolved, {
+      baseOptions: { modelAssetPath: modelPath, delegate },
       runningMode: 'VIDEO',
       categoryAllowlist: ['cell phone'],
       scoreThreshold: PHONE_MIN_SCORE,
