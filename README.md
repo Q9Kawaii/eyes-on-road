@@ -16,6 +16,7 @@ EyesOnRoad is an assistive tool. It can miss warning signs and it can raise fals
 - Safeguards for real use: screen wake lock, camera recovery, adaptive frame rate, tamper events when the page is hidden.
 - Driver feedback: an alert can be reported as a false alarm, locally and on the dashboard.
 - Fleet dashboard for employers and managers: KPIs, trends, event breakdown, driver table with a risk badge, trip timelines, driver account management and team roles.
+- Smooth on mid-range phones: the vision models run in a Web Worker on downscaled frames, at most 15 frames a second, so the interface stays responsive while the camera is on.
 - Live detection monitor (`#/live`) for demonstrations: a large camera preview with an overlay of eye contours, mouth, head direction and phone boxes, a status card per detector with live numbers, and a live event log. Nothing on it is saved or synchronised. The same panel can be shown during a trip.
 - Consent screen, local data export and deletion.
 
@@ -101,7 +102,7 @@ The project deploys to Vercel as a static Vite build.
     src/            Driver application
       app/          Entry point, router, state store, trip session
       camera/       Device selection and recovery
-      vision/       Landmarks, phone detection, metrics, frame quality
+      vision/       Vision worker, landmarks, phone detection, metrics, frame quality
       detection/    Calibration, PERCLOS, engine, fatigue score
       alerts/       Alarm, voice, haptics, flash, escalation
       storage/      IndexedDB schema and access
