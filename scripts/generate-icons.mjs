@@ -7,9 +7,9 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = join(root, 'public', 'icons');
 
-const BG = [0x0b, 0x0d, 0x10];
-const GREEN = [0x3d, 0xdc, 0x84];
-const ROAD = [0xaa, 0xb4, 0xc0];
+const BG = [0xff, 0xff, 0xff];
+const GREEN = [0x1d, 0x4e, 0xd8];
+const ROAD = [0x1d, 0x4e, 0xd8];
 
 const EYE = { cx: 0.5, cy: 0.4, halfWidth: 0.31, outer: 0.19, thickness: 0.035 };
 const PUPIL = { cx: 0.5, cy: 0.4, r: 0.085 };
