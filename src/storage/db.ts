@@ -1,0 +1,91 @@
+import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import type { Baseline, DetectionEvent, Sensitivity } from '../detection/types';
+
+export const DB_NAME = 'eyes-on-road';
+export const DB_VERSION = 1;
+
+export interface AppSettings {
+  sensitivity: Sensitivity;
+  voiceEnabled: boolean;
+  /** Alarm and voice volume, 0 to 1. */
+  volume: number;
+  vibrationEnabled: boolean;
+  /** Chosen camera, or null for the default front camera. */
+  cameraDeviceId: string | null;
+}
+
+export interface StoredBaseline {
+  baseline: Baseline;
+  /** ISO 8601 timestamp of the calibration. */
+  calibratedAt: string;
+}
+
+export interface LocalProfile {
+  driverName: string;
+  /** ISO 8601 timestamp of the consent, or null when not yet given. */
+  consentAt: string | null;
+  consentVersion: number;
+}
+
+export type TripSource = 'phone' | 'webcam';
+
+export interface TripRecord {
+  id: string;
+  startedAt: string;
+  /** Null while the trip is in progress. */
+  endedAt: string | null;
+  source: TripSource;
+  device: string;
+  durationMs: number;
+  fatigueMax: number;
+  fatigueAvg: number;
+  alertCount: number;
+  alertsByType: Record<string, number>;
+}
+
+export type OutboxKind = 'trip' | 'event';
+
+export interface OutboxItem {
+  /** Unique per record, for example "trip:<uuid>". Re-enqueueing replaces the item. */
+  key: string;
+  kind: OutboxKind;
+  recordId: string;
+  tripId: string;
+  createdAt: number;
+  attempts: number;
+  nextAttemptAt: number;
+}
+
+export interface EorDB extends DBSchema {
+  /** Out-of-line keys: "app" holds AppSettings, "baseline" holds StoredBaseline. */
+  settings: { key: string; value: unknown };
+  /** Out-of-line key "local" holds LocalProfile. */
+  profile: { key: string; value: LocalProfile };
+  trips: { key: string; value: TripRecord; indexes: { 'by-startedAt': string } };
+  events: { key: string; value: DetectionEvent; indexes: { 'by-tripId': string } };
+  outbox: { key: string; value: OutboxItem; indexes: { 'by-createdAt': number } };
+}
+
+export type Db = IDBPDatabase<EorDB>;
+
+let pending: Promise<Db> | null = null;
+
+export function getDb(): Promise<Db> {
+  pending ??= openDB<EorDB>(DB_NAME, DB_VERSION, {
+    upgrade(db) {
+      db.createObjectStore('settings');
+      db.createObjectStore('profile');
+      db.createObjectStore('trips', { keyPath: 'id' }).createIndex('by-startedAt', 'startedAt');
+      db.createObjectStore('events', { keyPath: 'id' }).createIndex('by-tripId', 'tripId');
+      db.createObjectStore('outbox', { keyPath: 'key' }).createIndex('by-createdAt', 'createdAt');
+    },
+  });
+  return pending;
+}
+
+/** Closes the cached connection so the next call reopens the database. */
+export async function closeDb(): Promise<void> {
+  const open = pending;
+  pending = null;
+  if (open) (await open).close();
+}
