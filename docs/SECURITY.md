@@ -8,6 +8,8 @@
 | Driver identity and events | Another company or driver reads them | Row level security on every table |
 | Fleet data integrity | A driver forges rows for another driver or company | Insert and update policies require `driver_id = auth.uid()` and the caller's company |
 | Roles | A user promotes themselves | Role and company columns are not updatable by users. Changes go through procedures that check the caller |
+| Accounts | Anyone creates accounts or joins a company | No public sign up for drivers. Accounts are created by the `manage-users` function after checking the caller |
+| Service role key | Exposure in the browser | The key exists only inside the edge function environment |
 | The page | Script injection | Strict Content Security Policy, text-only DOM construction |
 | Alerts | A driver silences monitoring | Page-hidden and camera-loss events are recorded and synchronised |
 
@@ -22,9 +24,31 @@ All tables have row level security enabled.
 - `trips` and `events`: drivers insert and update only rows with their own `driver_id` and their company. Admins and managers read all rows of their company. Drivers read their own.
 - Drivers may update only the `false_alarm` column of their own events.
 - Helper functions `my_company_id()` and `my_role()` are `security definer` with a fixed `search_path`, and are not callable by anonymous users.
-- Procedures `create_company`, `join_company` and `set_member_role` are `security definer`, check `auth.uid()`, and are granted to authenticated users only. Only an admin may change roles, and not their own.
+- `platform_admins` lists the owner's email. `is_superadmin()` is true for a confirmed account with a listed email and is the basis of the owner's read access and company administration.
+- Procedures `create_company` and `set_member_role` are `security definer`, check the caller and are granted to authenticated users only. Only the owner creates companies. Employers change roles inside their company and cannot assign the employer role or change their own role. `join_company` is no longer callable.
+- Inactive profiles cannot insert trips or events.
 
 The client uses only the public key. No service key is shipped.
+
+## Account management function
+
+Creating users needs the service role key, so it lives in the `manage-users` edge function and never in the browser. The trust boundary is the function:
+
+- It validates the caller's token with the auth service, then reads the caller's profile and the owner list itself. Nothing the client sends about its own role is trusted.
+- Permissions are checked per action: the owner may add employers and managers anywhere, employers add managers in their company, managers and employers add drivers in their company, and nobody changes their own status. There is no delete action.
+- Input is validated strictly (identifiers, email shape, PIN of 6 to 12 digits, field lengths), the body is limited to 8 KB, and CORS allows only the production site and `http://localhost:5173`.
+- Errors are JSON with proper status codes. Logs hold the kind of failure only, never request bodies, PINs or passwords. Generated temporary passwords are returned once in the response and are not stored.
+- Requests are limited to 30 per minute per caller, counted per function instance. It is a brake, not a global quota.
+- Deactivation bans the sign in and sets `active` to false. An access token already issued stays valid until it expires, but the database refuses new trips and events from an inactive profile.
+
+### Driver PINs
+
+A driver signs in with a synthetic address built from the Driver ID and the company code, and the PIN is the password. A PIN of 6 to 12 digits is easy to guess compared with a password, so:
+
+- The company code is not public. Brute force is limited by the authentication service's per-address and per-IP rate limits. Keep those at their defaults or stricter.
+- PINs are shown once, never stored by the dashboard, and reset by an employer or manager. Prefer long PINs and avoid sequences.
+- Deactivate a driver who leaves or loses a device. A driver account can see only its own data.
+- Google and email-link sign in are for staff. Driver sign-in addresses never receive mail.
 
 ## Content Security Policy and headers
 
