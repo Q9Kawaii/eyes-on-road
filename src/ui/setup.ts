@@ -2,6 +2,7 @@ import { CameraError } from '../camera/errors';
 import type { CameraDevice } from '../camera/devices';
 import { detectPlatform } from '../platform/inAppBrowser';
 import { requestNotificationPermission } from '../platform/notifications';
+import { requestMotionPermission } from '../sensors/motion';
 import { allChecksPass, evaluateMount, type MountCheck } from '../vision/mountChecks';
 import { PreviewAnalyzer } from '../vision/previewAnalyzer';
 import { button, clear, el, field } from './dom';
@@ -179,8 +180,11 @@ export const setupScreen: ScreenFactory = (ctx, route) => {
   );
 
   async function beginTrip(): Promise<void> {
+    // iOS asks for motion sensor access only inside a tap, so the request starts first. A refusal turns the stand detection off.
+    const motionAccess = requestMotionPermission();
     // The audio context can only be unlocked inside a tap, so it happens here.
     await ctx.alarm.unlock();
+    await motionAccess;
     void requestNotificationPermission();
     const deviceId = runtime.device?.deviceId ?? null;
     await ctx.updateSettings({ cameraDeviceId: deviceId });

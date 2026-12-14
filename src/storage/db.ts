@@ -54,6 +54,11 @@ export interface TripRecord {
   fatigueAvg: number;
   alertCount: number;
   alertsByType: Record<string, number>;
+  /**
+   * Whether the phone-in-stand detection ran: 'active', or 'unavailable' when the motion sensors were denied or missing.
+   * Absent for webcams, where it does not apply. Kept on this device only.
+   */
+  mountDetection?: 'active' | 'unavailable';
 }
 
 export type OutboxKind = 'trip' | 'event' | 'feedback';

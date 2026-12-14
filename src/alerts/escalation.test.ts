@@ -291,3 +291,16 @@ describe('settings and state', () => {
     expect(sinks.alarm.stop).toHaveBeenCalled();
   });
 });
+
+describe('phone removed from the stand', () => {
+  it('shows a banner and speaks, without the alarm, flash or vibration', () => {
+    const sinks = makeSinks();
+    const c = new EscalationController(sinks);
+    c.handleStart(event('DEVICE_REMOVED', 2));
+    expect(c.state.level).toBe(1);
+    expect(sinks.voice.speak).toHaveBeenCalledWith('DEVICE_REMOVED', expect.any(Number));
+    expect(sinks.alarm.play).not.toHaveBeenCalled();
+    expect(sinks.flash.show).not.toHaveBeenCalled();
+    expect(sinks.haptics.vibrate).not.toHaveBeenCalled();
+  });
+});

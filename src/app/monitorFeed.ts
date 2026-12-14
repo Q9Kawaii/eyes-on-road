@@ -1,10 +1,13 @@
 import type { DebugFrame, EngineDebugState } from '../detection/debug';
+import type { MountState } from '../sensors/mount';
 import type { DetectionEvent, DetectionEventType } from '../detection/types';
 
 /** Settings of the running pipeline that the engine does not know about. */
 export interface MonitorEnvironment {
   profile: string;
   delegate: string;
+  /** Stand detection from the motion sensors. Absent when the session does not use it. */
+  mount?: MountState;
 }
 
 /** What a live view needs from a running detection session. */

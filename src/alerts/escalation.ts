@@ -93,7 +93,10 @@ export class EscalationController {
   handleStart(event: DetectionEvent): void {
     const now = this.now();
     // Low light is a one-time notice: a silent banner, whatever the event level.
-    const base: AlertLevel = event.type === 'LOW_LIGHT' ? 1 : event.level;
+    // A phone taken out of its stand is logged at level 2 but presented quietly: a banner and a short spoken
+    // message, without the alarm, which would only add to the distraction.
+    const quiet = event.type === 'LOW_LIGHT' || event.type === 'DEVICE_REMOVED';
+    const base: AlertLevel = quiet ? 1 : event.level;
     const decision = this.policy.decide(event.type, base, now);
     if (!decision) return;
     this.alerts.set(event.id, {
@@ -103,7 +106,7 @@ export class EscalationController {
       ended: false,
       minUntil: now + (decision.level === 3 || decision.level === 0 ? 0 : TIMING.minPlayMs[decision.level]),
     });
-    if (decision.speak) this.sinks.voice.speak(event.type, now);
+    if (decision.speak || event.type === 'DEVICE_REMOVED') this.sinks.voice.speak(event.type, now);
     this.startTimer();
     this.refresh();
   }

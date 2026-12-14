@@ -6,6 +6,8 @@ import { DetectionEngine } from '../detection/engine';
 import { DetectionPipeline } from '../detection/pipeline';
 import type { Baseline, DetectionEventType, Sensitivity } from '../detection/types';
 import { AdaptiveQuality } from '../platform/performance';
+import { MotionFeed, motionUsable } from '../sensors/motion';
+import { MountMonitor } from '../sensors/mount';
 import { getFaceDelegate } from '../vision/delegate';
 import type { MonitorEnvironment, MonitorFeed, MonitorSource } from './monitorFeed';
 import type { VisionRuntime } from './runtime';
@@ -34,6 +36,9 @@ export class LiveSession implements MonitorSource {
   private pipeline: DetectionPipeline | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private running = false;
+  private readonly mount = new MountMonitor();
+  private motion: MotionFeed | null = null;
+  private mountTracked = false;
 
   constructor(private readonly deps: LiveSessionDeps) {
     this.engine = new DetectionEngine({ tripId: 'live-monitor', baseline: deps.baseline, sensitivity: deps.sensitivity });
@@ -67,6 +72,15 @@ export class LiveSession implements MonitorSource {
       onDebug: (frame) => feed.onFrame(frame, this.engine.getDebugState()),
     });
     this.pipeline.start();
+    // The Stand card shows the angle from the orientation at the start. Nothing is logged or sounded here.
+    if (runtime.device?.source !== 'webcam') {
+      this.mountTracked = true;
+      if (motionUsable()) {
+        this.mount.captureReference(performance.now());
+        this.motion = new MotionFeed(this.mount, () => undefined);
+        this.motion.start();
+      }
+    }
     this.timer = setInterval(() => this.alerts.tick(), ALERT_TICK_MS);
   }
 
@@ -74,6 +88,8 @@ export class LiveSession implements MonitorSource {
     this.running = false;
     this.pipeline?.stop();
     this.pipeline = null;
+    this.motion?.stop();
+    this.motion = null;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     this.alerts.reset();
@@ -88,6 +104,9 @@ export class LiveSession implements MonitorSource {
   }
 
   environment(): MonitorEnvironment {
-    return { profile: this.quality.profile.label, delegate: getFaceDelegate() ?? '--' };
+    this.mount.tick(performance.now());
+    const base = { profile: this.quality.profile.label, delegate: getFaceDelegate() ?? '--' };
+    if (!this.mountTracked) return base;
+    return { ...base, mount: this.motion ? this.mount.state : { status: 'unavailable', angleDeg: null } };
   }
 }

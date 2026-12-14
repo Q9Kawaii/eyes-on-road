@@ -13,6 +13,8 @@ import { BatteryMonitor } from '../platform/battery';
 import { AdaptiveQuality } from '../platform/performance';
 import { VisibilityMonitor } from '../platform/visibility';
 import { WakeLockManager } from '../platform/wakeLock';
+import { MotionFeed, motionUsable } from '../sensors/motion';
+import { MountMonitor, type MountTransition } from '../sensors/mount';
 import { Emitter } from '../shared/emitter';
 import type { AppSettings, TripRecord } from '../storage/db';
 import { listEventsForTrip, saveEvent, saveTrip } from '../storage/trips';
@@ -73,6 +75,12 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
   private resume: HudState['resume'] = null;
   private cameraLostAt: number | null = null;
   private cameraLostEvent: DetectionEvent | null = null;
+  private readonly mount = new MountMonitor();
+  private motion: MotionFeed | null = null;
+  /** The open DEVICE_REMOVED event, while the phone is out of its stand. */
+  private mountEvent: DetectionEvent | null = null;
+  /** Not tracked for webcams, which have no motion sensors to speak of. */
+  private mountMode: 'active' | 'unavailable' | 'off' = 'off';
   private lastHud: HudState | null = null;
   /** Optional live view of the detectors, for the monitor panel on the drive screen. */
   private feed: MonitorFeed | null = null;
@@ -150,7 +158,11 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
       runtime.camera.on('unrecovered', () => this.handleCameraLost()),
     );
 
-    this.hudTimer = setInterval(() => this.publish(), HUD_INTERVAL_MS);
+    this.startMountDetection();
+    this.hudTimer = setInterval(() => {
+      this.mount.tick(performance.now());
+      this.publish();
+    }, HUD_INTERVAL_MS);
     this.heartbeatTimer = setInterval(() => void this.saveProvisional(), HEARTBEAT_MS);
     this.publish();
   }
@@ -173,7 +185,11 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
 
   /** Continues detection, optionally with a new baseline. Passing none keeps the current one. */
   resumeDetection(baseline?: Baseline): void {
-    if (baseline) this.engine.setBaseline(baseline);
+    if (baseline) {
+      this.engine.setBaseline(baseline);
+      // The phone may have been moved to a new position, so the stand reference is taken again.
+      if (this.mountMode === 'active') this.handleMountTransition(this.mount.captureReference(performance.now()));
+    }
     if (this.running) this.pipeline?.start();
     this.publish();
   }
@@ -184,11 +200,16 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
   }
 
   isActive(type: DetectionEventType): boolean {
+    if (type === 'DEVICE_REMOVED') return this.mountEvent !== null;
     return this.engine.isActive(type);
   }
 
   environment(): MonitorEnvironment {
-    return { profile: this.quality.profile.label, delegate: getFaceDelegate() ?? '--' };
+    return {
+      profile: this.quality.profile.label,
+      delegate: getFaceDelegate() ?? '--',
+      ...(this.currentMountMode() === 'off' ? {} : { mount: this.currentMountMode() === 'unavailable' ? { status: 'unavailable' as const, angleDeg: null } : this.mount.state }),
+    };
   }
 
   /** Re-emits the HUD state, for example after connection or sync status changed. */
@@ -223,6 +244,7 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
     this.running = false;
     this.pipeline?.stop();
     this.visibility.stop();
+    this.motion?.stop();
     this.battery.stop();
     for (const unsubscribe of this.unsubscribers.splice(0)) unsubscribe();
     if (this.hudTimer) clearInterval(this.hudTimer);
@@ -234,6 +256,8 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
     if (this.cameraLostEvent) {
       await this.persist({ ...this.cameraLostEvent, durationMs: Math.max(0, endPerf - (this.cameraLostAt ?? endPerf)) });
     }
+    if (this.mountEvent) await this.persist({ ...this.mountEvent, durationMs: Math.max(0, endPerf - this.mountStartedAt) });
+    this.mountEvent = null;
     this.escalation.reset();
     this.deps.alarm.stop();
     this.deps.flash.hide();
@@ -297,6 +321,48 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
     void this.persist(finished);
   }
 
+  /** Starts the stand detection. Skipped without a word for webcams; recorded as unavailable when the sensors are missing or denied. */
+  private startMountDetection(): void {
+    if (this.deps.runtime.device?.source === 'webcam') return;
+    if (!motionUsable() || typeof window === 'undefined' || !('DeviceMotionEvent' in window || 'DeviceOrientationEvent' in window)) {
+      this.mountMode = 'unavailable';
+      return;
+    }
+    this.mountMode = 'active';
+    this.mount.captureReference(performance.now());
+    this.motion = new MotionFeed(this.mount, (transition) => this.handleMountTransition(transition));
+    this.motion.start();
+  }
+
+  private mountStartedAt = 0;
+
+  /** Active, unless the sensors never delivered a sample (a desktop browser reports empty events). */
+  private currentMountMode(): 'active' | 'unavailable' | 'off' {
+    return this.mountMode === 'active' && this.mount.state.status === 'unavailable' ? 'unavailable' : this.mountMode;
+  }
+
+  private handleMountTransition(transition: MountTransition | null): void {
+    if (!transition || !this.running) return;
+    if (transition.kind === 'removed') {
+      if (this.mountEvent) return;
+      this.mountStartedAt = transition.at;
+      // Losing the face at the same time makes it more certain, but the sensors alone are enough.
+      const faceLost = this.engine.isActive('NO_FACE') ? 1 : 0;
+      this.mountEvent = this.engine.recordEvent('DEVICE_REMOVED', 2, transition.at, 0, {
+        angleDeg: Math.round(transition.angleDeg),
+        handling: transition.handling ? 1 : 0,
+        faceLost,
+      });
+      this.escalation.handleStart(this.mountEvent);
+    } else if (this.mountEvent) {
+      const finished = { ...this.mountEvent, durationMs: Math.max(0, transition.durationMs) };
+      this.mountEvent = null;
+      this.escalation.handleEnd(finished);
+      void this.persist(finished);
+    }
+    this.publish();
+  }
+
   private async persist(event: DetectionEvent): Promise<void> {
     const flagged = this.pendingFalseAlarms.has(event.id);
     try {
@@ -310,7 +376,7 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
 
   private async buildRecord(endedAt: string | null, durationMs: number): Promise<TripRecord> {
     const device = this.deps.runtime.device;
-    return buildTripRecord({
+    const record = buildTripRecord({
       id: this.tripId,
       startedAt: this.startedAtIso,
       endedAt,
@@ -320,6 +386,8 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
       summary: this.engine.summary(),
       events: await listEventsForTrip(this.tripId),
     });
+    const mode = this.currentMountMode();
+    return mode === 'off' ? record : { ...record, mountDetection: mode };
   }
 
   /** Writes the in-progress trip so an interrupted session still leaves a record. */

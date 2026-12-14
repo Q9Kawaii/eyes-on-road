@@ -1,6 +1,7 @@
 import type { AppContext } from '../app/context';
 import { formatRoute, type RouteName } from '../app/router';
 import { el } from './dom';
+import { requestMotionPermission } from '../sensors/motion';
 import { icon, type IconName } from './icons';
 import { installControl } from './installFooter';
 
@@ -52,7 +53,10 @@ export function createBottomBar(ctx: AppContext): BottomBar {
     );
     if (item.route === 'live') {
       // Audio can only start inside a tap.
-      link.addEventListener('click', () => void ctx.alarm.unlock());
+      link.addEventListener('click', () => {
+        void requestMotionPermission();
+        void ctx.alarm.unlock();
+      });
     }
     return { item, link };
   });
