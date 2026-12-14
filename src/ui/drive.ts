@@ -2,6 +2,7 @@ import { TripSession, type HudState } from '../app/tripSession';
 import type { DriverState } from '../detection/types';
 import { button, el, eventLabel, formatDuration } from './dom';
 import { onLongPress } from './longPress';
+import { MonitorView } from './monitor/view';
 import type { ScreenFactory } from './screen';
 
 const STATE_TEXT: Record<DriverState, string> = { ok: 'OK', caution: 'CAUTION', danger: 'DANGER' };
@@ -13,6 +14,8 @@ export const driveScreen: ScreenFactory = (ctx) => {
   let previewOn = false;
   let previousState: DriverState | null = null;
   let stopping = false;
+  let monitorOn = false;
+  let monitor: MonitorView | null = null;
   const cleanups: (() => void)[] = [];
 
   const ringLabel = el('span', { className: 'ring-label' });
@@ -60,6 +63,10 @@ export const driveScreen: ScreenFactory = (ctx) => {
   previewToggle.setAttribute('aria-pressed', 'false');
   previewSlot.hidden = true;
 
+  const monitorToggle = button('Show monitor', () => toggleMonitor(), 'button-secondary');
+  monitorToggle.setAttribute('aria-pressed', 'false');
+  const monitorSlot = el('section', { className: 'drive-monitor', attrs: { hidden: '', 'aria-label': 'Live detector monitor' } });
+
   const falseAlarmButton = button('Report false alarm', () => reportFalseAlarm(false), 'button-quiet');
   falseAlarmButton.disabled = true;
 
@@ -74,7 +81,8 @@ export const driveScreen: ScreenFactory = (ctx) => {
     el('section', { className: 'drive-center' }, ring, scoreCaption, elapsed),
     previewSlot,
     errorText,
-    el('footer', { className: 'drive-actions' }, previewToggle, falseAlarmButton, stopButton),
+    el('footer', { className: 'drive-actions' }, previewToggle, monitorToggle, falseAlarmButton, stopButton),
+    monitorSlot,
     banner,
     alertOverlay,
     resumeOverlay,
@@ -82,6 +90,50 @@ export const driveScreen: ScreenFactory = (ctx) => {
   );
   // Keep the video decoding even though no preview is shown.
   runtime.mount(previewSlot, false);
+
+  /** Connects the detector panel to the running trip, if both exist. */
+  function connectMonitor(): void {
+    if (!monitor || !session) return;
+    monitor.reset();
+    monitor.attach(session);
+    session.setFeed(monitor.feed);
+  }
+
+  function createMonitor(): MonitorView {
+    const view = new MonitorView(runtime);
+    let overlayOn = true;
+    const overlayButton = button('Overlay on', () => {
+      overlayOn = !overlayOn;
+      overlayButton.textContent = overlayOn ? 'Overlay on' : 'Overlay off';
+      overlayButton.setAttribute('aria-pressed', String(overlayOn));
+      view.setOverlayVisible(overlayOn);
+    }, 'button-secondary');
+    overlayButton.setAttribute('aria-pressed', 'true');
+    view.controls.append(overlayButton);
+    return view;
+  }
+
+  function toggleMonitor(): void {
+    monitorOn = !monitorOn;
+    monitorToggle.textContent = monitorOn ? 'Hide monitor' : 'Show monitor';
+    monitorToggle.setAttribute('aria-pressed', String(monitorOn));
+    monitorSlot.hidden = !monitorOn;
+    if (monitorOn) {
+      monitor ??= createMonitor();
+      monitorSlot.replaceChildren(monitor.element);
+      monitor.mountVideo();
+      // The video lives in the monitor preview while it is open.
+      previewSlot.hidden = true;
+      previewToggle.disabled = true;
+      connectMonitor();
+    } else {
+      session?.setFeed(null);
+      monitor?.attach(null);
+      runtime.mount(previewSlot, previewOn);
+      previewSlot.hidden = !previewOn;
+      previewToggle.disabled = false;
+    }
+  }
 
   let lastAlertId: string | null = null;
   const reported = new Set<string>();
@@ -175,6 +227,7 @@ export const driveScreen: ScreenFactory = (ctx) => {
     session = next;
     try {
       await next.start();
+      if (monitorOn) connectMonitor();
     } catch {
       session = null;
       errorText.textContent = 'Monitoring could not be started. Go back and check the camera.';
@@ -190,6 +243,8 @@ export const driveScreen: ScreenFactory = (ctx) => {
     element,
     dispose: () => {
       for (const cleanup of cleanups.splice(0)) cleanup();
+      session?.setFeed(null);
+      monitor?.dispose();
       if (session?.active) void session.stop();
     },
   };
