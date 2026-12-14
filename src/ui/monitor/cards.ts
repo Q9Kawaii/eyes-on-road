@@ -1,8 +1,9 @@
 import type { MonitorEnvironment } from '../../app/monitorFeed';
-import { RULES } from '../../detection/config';
+import { CADENCE, RULES } from '../../detection/config';
 import type { DebugFrame, EngineDebugState } from '../../detection/debug';
 import type { DetectionEventType } from '../../detection/types';
 import { NORMAL_BLINK_MAX, NORMAL_BLINK_MIN } from '../../detection/fatigueScore';
+import { PERCLOS_WINDOW_MS } from '../../detection/perclos';
 import { BLOCKED_STD_DEV, LOW_LIGHT_MEAN } from '../../vision/frameQuality';
 import { el } from '../dom';
 import { Sparkline } from './sparkline';
@@ -26,6 +27,9 @@ export interface CardView {
 
 const EAR_SCALE = 0.5;
 const PERCLOS_SCALE = 0.4;
+
+const percent = (fraction: number): string => `${Math.round(fraction * 100)}%`;
+const secondsText = (ms: number): string => `${Number((ms / 1000).toFixed(1))} s`;
 
 const fixed = (value: number, digits = 2): string => value.toFixed(digits);
 const signed = (value: number): string => `${value >= 0 ? '+' : '-'}${Math.abs(value).toFixed(0)}\u00b0`;
@@ -180,16 +184,16 @@ function microsleepCard(): CardView {
 }
 
 function perclosCard(): CardView {
-  const card = new Card('perclos', 'PERCLOS (60 s)');
+  const card = new Card('perclos', `PERCLOS (${secondsText(PERCLOS_WINDOW_MS)})`);
   const value = big('0.0%');
   const bar = new Bar(
     [
-      { at: RULES.perclosLevel1 / PERCLOS_SCALE, label: '15%' },
-      { at: RULES.perclosLevel2 / PERCLOS_SCALE, label: '25%' },
+      { at: RULES.perclosLevel1 / PERCLOS_SCALE, label: percent(RULES.perclosLevel1) },
+      { at: RULES.perclosLevel2 / PERCLOS_SCALE, label: percent(RULES.perclosLevel2) },
     ],
     'mon-bar-thick mon-bar-labelled',
   );
-  const note = new TextSlot('mon-hint', 'Warming up for 20 s');
+  const note = new TextSlot('mon-hint', '');
   card.body.append(value.element, bar.element, el('p', { className: 'mon-hint' }, note.element));
   return {
     card,
@@ -199,7 +203,7 @@ function perclosCard(): CardView {
       const tone: Tone = s.perclos >= RULES.perclosLevel2 ? 'bad' : s.perclos >= RULES.perclosLevel1 ? 'warn' : 'ok';
       value.tone(tone);
       bar.set(s.perclos / PERCLOS_SCALE, tone);
-      note.set(s.perclosWarm ? 'Share of the last minute with eyes closed' : 'Warming up for 20 s, alerts start after that');
+      note.set(s.perclosWarm ? `Share of the last ${secondsText(PERCLOS_WINDOW_MS)} with eyes closed` : `Warming up for ${secondsText(RULES.perclosWarmupMs)}, alerts start after that`);
       card.light(s.t, isActive('FATIGUE') ? 'triggered' : s.perclos >= RULES.perclosLevel1 ? 'building' : s.faceVisible ? 'ok' : 'idle');
     },
   };
@@ -209,7 +213,7 @@ function yawnCard(): CardView {
   const card = new Card('yawn', 'Yawn');
   const marText = small();
   const jawText = small();
-  const marBar = new Bar([{ at: 0.6 }]);
+  const marBar = new Bar([{ at: RULES.yawnMar }]);
   const jawBar = new Bar([{ at: RULES.yawnJaw }]);
   const marMark = marBar.element.querySelector<HTMLElement>('.mon-bar-mark');
   const timer = small('0.0 s');
@@ -286,7 +290,7 @@ function gazeCard(): CardView {
   const gazeBar = new Bar([{ at: RULES.lookAwayGaze }]);
   const timerText = small('0.0 s');
   const timerBar = new Bar([]);
-  const level2 = timerBar.addMarker(0.6);
+  const level2 = timerBar.addMarker(RULES.lookAwayMs / RULES.lookAwayLevel2Ms);
   card.body.append(
     state.element,
     metricRow('Gaze off road score', gazeText, gazeBar),
@@ -324,7 +328,7 @@ function phoneCard(): CardView {
       el('div', { className: 'mon-stat' }, el('span', { className: 'mon-label', text: 'Last score' }), score.element),
       el('div', { className: 'mon-stat' }, el('span', { className: 'mon-label', text: 'Phone seen' }), found.element),
     ),
-    metricRow('Seen in last 3 s', windowText, windowBar),
+    metricRow(`Seen in last ${secondsText(RULES.phoneWindowMs)}`, windowText, windowBar),
     el('p', { className: 'mon-hint' }, note.element),
   );
   let heldScore = 0;
@@ -344,7 +348,7 @@ function phoneCard(): CardView {
       found.tone(seen ? 'bad' : 'ok');
       windowText.set(`${formatSeconds(s.phoneMs)} / ${formatSeconds(s.phoneLimitMs)}`);
       windowBar.set(s.phoneMs / s.phoneLimitMs, s.phoneActive ? 'bad' : 'warn');
-      note.set(frame.phoneAvailable ? 'Checked about six times a second' : 'The phone model is not loaded');
+      note.set(frame.phoneAvailable ? `Checked at most every ${CADENCE.phoneEveryMs} ms` : 'The phone model is not loaded');
       card.light(s.t, !frame.phoneAvailable ? 'idle' : s.phoneActive ? 'triggered' : s.phoneMs > 0 ? 'building' : 'ok');
     },
   };
