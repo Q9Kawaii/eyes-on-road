@@ -185,6 +185,10 @@ select:focus-visible {
   box-shadow: var(--shadow-sm);
 }
 
+[hidden] {
+  display: none !important;
+}
+
 .visually-hidden {
   position: absolute;
   width: 1px;
