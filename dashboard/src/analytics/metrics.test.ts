@@ -148,8 +148,9 @@ describe('risk', () => {
 
 describe('driverTable', () => {
   const members: DbProfile[] = [
-    { id: 'd1', company_id: 'c1', role: 'driver', full_name: 'Asha Rao', created_at: '' },
-    { id: 'd3', company_id: 'c1', role: 'driver', full_name: null, created_at: '' },
+    { id: 'd1', company_id: 'c1', role: 'driver', full_name: 'Asha Rao', driver_code: 'D1', active: true, email: null, created_at: '' },
+    { id: 'd3', company_id: 'c1', role: 'driver', full_name: null, driver_code: null, active: true, email: null, created_at: '' },
+    { id: 'm1', company_id: 'c1', role: 'manager', full_name: 'Boss', driver_code: null, active: true, email: null, created_at: '' },
   ];
 
   it('includes members without trips and weights average fatigue by duration', () => {

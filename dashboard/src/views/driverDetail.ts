@@ -17,7 +17,7 @@ export const driverDetailView: ViewFactory = (ctx, route) => {
   const body = el('div');
   const element = el('div', {}, backLink('All drivers', hrefFor({ name: 'drivers', param: null })), head, body);
 
-  if (!canSeeFleet(ctx.auth.state.role)) {
+  if (!canSeeFleet(ctx.access())) {
     body.append(notice('Fleet views need a manager role.', 'warn'));
     return { element };
   }

@@ -9,7 +9,7 @@ import { tripsTable } from '../ui/tripsTable';
 
 /** Fleet overview for managers; the same figures limited to the driver's own trips for drivers. */
 export const overviewView: ViewFactory = (ctx) => {
-  const fleet = canSeeFleet(ctx.auth.state.role);
+  const fleet = canSeeFleet(ctx.access());
   const body = el('div');
   const title = fleet ? 'Fleet overview' : 'My driving';
   const heading = pageHead(title);
