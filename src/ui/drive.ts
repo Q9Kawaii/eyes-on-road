@@ -1,7 +1,10 @@
+import { CALIBRATION_DURATION_MS, Calibrator, type CalibrationFailure } from '../detection/calibration';
+import { PreviewAnalyzer } from '../vision/previewAnalyzer';
 import { TripSession, type HudState } from '../app/tripSession';
 import { POLICY } from '../alerts/policy';
-import type { DriverState } from '../detection/types';
+import type { Baseline, DriverState } from '../detection/types';
 import { button, el, eventLabel, formatDuration } from './dom';
+import { FAILURE_TEXT } from './calibrate';
 import { applyDriveTheme } from './driveTheme';
 import { onLongPress } from './longPress';
 import { MonitorView } from './monitor/view';
@@ -73,6 +76,22 @@ export const driveScreen: ScreenFactory = (ctx) => {
   const falseAlarmButton = button('Report false alarm', () => reportFalseAlarm(false), 'button-quiet');
   falseAlarmButton.disabled = true;
 
+  const recalibrateButton = button('Recalibrate', () => void startRecalibration(), 'button-quiet');
+
+  // In-place calibration: detection is paused, the driver looks at the road for 10 seconds, then detection resumes.
+  const calibrationCountdown = el('p', { className: 'countdown', attrs: { role: 'timer', 'aria-live': 'off' } });
+  const calibrationBar = el('progress', { attrs: { max: '100', value: '0', 'aria-label': 'Calibration progress' } });
+  const calibrationMessage = el('p', { className: 'alert-text', attrs: { role: 'alert' } });
+  const calibrationActions = el('div', { className: 'stack' });
+  const calibrationOverlay = el('div', { className: 'alert-overlay alert-resume', attrs: { role: 'alertdialog', 'aria-modal': 'true', 'aria-label': 'Recalibration', hidden: '' } },
+    el('h2', { text: 'Recalibrating' }),
+    el('p', { className: 'alert-text', text: 'Detection is paused. Look at the road ahead, not at the phone.' }),
+    calibrationCountdown,
+    calibrationBar,
+    calibrationMessage,
+    calibrationActions,
+  );
+
   const stopButton = el('button', { className: 'button-danger stop-button', attrs: { type: 'button', 'aria-label': 'Hold to stop trip' } },
     el('span', { className: 'stop-fill' }),
     el('span', { className: 'stop-text', text: 'Hold to stop trip' }),
@@ -84,11 +103,12 @@ export const driveScreen: ScreenFactory = (ctx) => {
     el('section', { className: 'drive-center' }, ring, scoreCaption, elapsed),
     previewSlot,
     errorText,
-    el('footer', { className: 'drive-actions' }, previewToggle, monitorToggle, falseAlarmButton, stopButton),
+    el('footer', { className: 'drive-actions' }, previewToggle, monitorToggle, falseAlarmButton, recalibrateButton, stopButton),
     monitorSlot,
     banner,
     sirenBanner,
     resumeOverlay,
+    calibrationOverlay,
     announcer,
   );
   // Keep the video decoding even though no preview is shown.
@@ -135,6 +155,78 @@ export const driveScreen: ScreenFactory = (ctx) => {
       runtime.mount(previewSlot, previewOn);
       previewSlot.hidden = !previewOn;
       previewToggle.disabled = false;
+    }
+  }
+
+  let calibrating = false;
+  let calibrationAnalyzer: PreviewAnalyzer | null = null;
+  let calibrationTimer: ReturnType<typeof setInterval> | null = null;
+  cleanups.push(() => stopCalibrationRun());
+
+  function stopCalibrationRun(): void {
+    calibrationAnalyzer?.stop();
+    calibrationAnalyzer = null;
+    if (calibrationTimer) clearInterval(calibrationTimer);
+    calibrationTimer = null;
+  }
+
+  /** Leaves the calibration overlay and continues detection, with the new baseline when there is one. */
+  function endRecalibration(next?: Baseline): void {
+    stopCalibrationRun();
+    calibrating = false;
+    calibrationOverlay.hidden = true;
+    session?.resumeDetection(next);
+    announcer.textContent = next ? 'Recalibrated. Monitoring resumed.' : 'Monitoring resumed.';
+  }
+
+  function offerCalibration(failure?: CalibrationFailure): void {
+    stopCalibrationRun();
+    calibrationCountdown.textContent = '';
+    calibrationBar.value = 0;
+    calibrationMessage.textContent = failure ? FAILURE_TEXT[failure] : '';
+    calibrationActions.replaceChildren(
+      button(failure ? 'Try again' : 'Begin 10 s calibration', () => void runRecalibration(), 'button-primary button-huge'),
+      button('Cancel', () => endRecalibration(), 'button-quiet'),
+    );
+  }
+
+  async function startRecalibration(): Promise<void> {
+    if (!session || calibrating || stopping || session.isAlerting()) return;
+    calibrating = true;
+    session.pauseDetection();
+    calibrationOverlay.hidden = false;
+    offerCalibration();
+  }
+
+  async function runRecalibration(): Promise<void> {
+    calibrationMessage.textContent = '';
+    calibrationActions.replaceChildren(button('Cancel', () => endRecalibration(), 'button-quiet'));
+    try {
+      const models = await runtime.loadModels();
+      if (!calibrating) return;
+      const calibrator = new Calibrator();
+      const startedAt = performance.now();
+      const tick = () => {
+        const now = performance.now();
+        const done = calibrator.progress(now);
+        calibrationBar.value = Math.round(done * 100);
+        const remaining = Math.max(0, Math.ceil((CALIBRATION_DURATION_MS - done * CALIBRATION_DURATION_MS) / 1000));
+        calibrationCountdown.textContent = done > 0 ? `${remaining} s` : 'Starting';
+        const stalled = done === 0 && now - startedAt > CALIBRATION_DURATION_MS * 1.5;
+        if (done < 1 && !stalled) return;
+        stopCalibrationRun();
+        const result = calibrator.result();
+        if (!result.ok) {
+          offerCalibration(result.reason);
+          return;
+        }
+        void ctx.storeBaseline(result.baseline).then(() => endRecalibration(result.baseline));
+      };
+      calibrationAnalyzer = new PreviewAnalyzer(runtime.video, models.landmarker, (data) => calibrator.add(data.t, data.face));
+      calibrationAnalyzer.start();
+      calibrationTimer = setInterval(tick, 100);
+    } catch {
+      offerCalibration('TOO_FEW_SAMPLES');
     }
   }
 
@@ -216,6 +308,8 @@ export const driveScreen: ScreenFactory = (ctx) => {
       setText(banner, label);
     }
 
+    // Recalibration is offered only while no alert is active, and never over the calibration itself.
+    setHidden(recalibrateButton, level > 0 || calibrating);
     setHidden(resumeOverlay, hud.resume === null);
     if (hud.resume) {
       setText(resumeText, `Monitoring stopped for ${Math.max(1, Math.round(hud.resume.hiddenMs / 1000))} s while the app was in the background. Keep this screen open while driving.`);

@@ -155,6 +155,29 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
     this.publish();
   }
 
+  /** True while any alert is showing or sounding. */
+  isAlerting(): boolean {
+    return this.escalation.state.level > 0;
+  }
+
+  /** Stops analysing frames, for example while the driver recalibrates. The trip clock and the camera keep running. */
+  pauseDetection(): void {
+    this.pipeline?.stop();
+    this.escalation.reset();
+    this.deps.alarm.stop();
+    this.deps.flash.hide();
+    this.deps.voice.cancel();
+    this.deps.haptics.cancel();
+    this.publish();
+  }
+
+  /** Continues detection, optionally with a new baseline. Passing none keeps the current one. */
+  resumeDetection(baseline?: Baseline): void {
+    if (baseline) this.engine.setBaseline(baseline);
+    if (this.running) this.pipeline?.start();
+    this.publish();
+  }
+
   /** Attaches or detaches a live view. Detectors keep running either way. */
   setFeed(feed: MonitorFeed | null): void {
     this.feed = feed;

@@ -80,7 +80,7 @@ interface DebugInputs {
  */
 export class DetectionEngine {
   private readonly tripId: string;
-  private readonly baseline: Baseline;
+  private baseline: Baseline;
   private readonly createId: () => string;
   private epochOffsetMs: number | null;
   private factor: number;
@@ -132,6 +132,11 @@ export class DetectionEngine {
     this.epochOffsetMs = options.epochOffsetMs ?? null;
     this.factor = SENSITIVITY_FACTOR[options.sensitivity ?? 'medium'];
     this.phone = new PhoneUseDetector(RULES.phoneMs * this.factor, RULES.phoneWindowMs);
+  }
+
+  /** Swaps the calibration in place, for example after the driver recalibrated during a trip. */
+  setBaseline(baseline: Baseline): void {
+    this.baseline = baseline;
   }
 
   setSensitivity(sensitivity: Sensitivity): void {
