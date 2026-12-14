@@ -31,7 +31,12 @@ export const accountsView: ViewFactory = (ctx) => {
   }
   const level = ctx.access();
   const output = el('div', { attrs: { 'aria-live': 'polite' } });
-  const toast = (node: Node | null): void => output.replaceChildren(...(node ? [node] : []));
+  // The result appears above the table, so bring it into view: a reset started from a row far down
+  // the list would otherwise show its new PIN off screen.
+  const toast = (node: Node | null): void => {
+    output.replaceChildren(...(node ? [node] : []));
+    if (node) output.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
   let companyCode = '';
 
   const load = (): void =>
@@ -151,8 +156,15 @@ function rowActions(ctx: DashContext, driver: DbProfile, companyCode: string, re
   const reset = button('Reset PIN', () => {
     if (!confirm(`Set a new PIN for ${name}? The old PIN stops working.`)) return;
     const pin = generatePin();
+    reset.disabled = true;
+    reset.textContent = 'Resetting...';
+    const done = (): void => {
+      reset.disabled = false;
+      reset.textContent = 'Reset PIN';
+    };
     ctx.admin.resetDriverPin(driver.id, pin).then(
-      () =>
+      () => {
+        done();
         toast(
           credentialsPanel(
             'PIN reset',
@@ -161,11 +173,15 @@ function rowActions(ctx: DashContext, driver: DbProfile, companyCode: string, re
               { label: 'Driver ID', value: driver.driver_code ?? '' },
               { label: 'New PIN', value: pin },
             ],
-            'The PIN is shown only now. Hand it to the driver in person.',
+            'The PIN is shown only now. Hand it to the driver in person. Other devices are signed out within the hour and must sign in with the new PIN.',
             () => toast(null),
           ),
-        ),
-      (error: unknown) => toast(notice(errorText(error), 'error')),
+        );
+      },
+      (error: unknown) => {
+        done();
+        toast(notice(errorText(error), 'error'));
+      },
     );
   }, 'button-secondary');
   const toggle = button(driver.active ? 'Deactivate' : 'Reactivate', () => {
