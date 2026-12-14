@@ -6,7 +6,7 @@ import type { Voice } from '../alerts/voice';
 import type { CameraState } from '../camera/CameraManager';
 import { DetectionEngine } from '../detection/engine';
 import { DetectionPipeline } from '../detection/pipeline';
-import type { Baseline, DetectionEvent, EngineStatus } from '../detection/types';
+import type { Baseline, DetectionEvent, DetectionEventType, EngineStatus } from '../detection/types';
 import { clearBackgroundNotification, notifyBackgrounded } from '../platform/notifications';
 import { BatteryMonitor } from '../platform/battery';
 import { AdaptiveQuality } from '../platform/performance';
@@ -15,7 +15,9 @@ import { WakeLockManager } from '../platform/wakeLock';
 import { Emitter } from '../shared/emitter';
 import type { AppSettings, TripRecord } from '../storage/db';
 import { listEventsForTrip, saveEvent, saveTrip } from '../storage/trips';
+import { getFaceDelegate } from '../vision/landmarker';
 import { flagFalseAlarm } from './feedback';
+import type { MonitorEnvironment, MonitorFeed, MonitorSource } from './monitorFeed';
 import type { Outbox } from '../sync/outbox';
 import type { VisionRuntime } from './runtime';
 import { buildTripRecord } from './tripSummary';
@@ -50,7 +52,7 @@ const HEARTBEAT_MS = 60_000;
 const IDLE_STATUS: EngineStatus = { state: 'ok', fatigueScore: 0, perclos: 0, blinkRate: 0, lastEvent: null };
 
 /** Runs one trip: detection, alerts, persistence and platform safeguards. */
-export class TripSession extends Emitter<{ hud: HudState; error: Error }> {
+export class TripSession extends Emitter<{ hud: HudState; error: Error }> implements MonitorSource {
   readonly tripId = crypto.randomUUID();
 
   private readonly engine: DetectionEngine;
@@ -71,6 +73,8 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> {
   private cameraLostAt: number | null = null;
   private cameraLostEvent: DetectionEvent | null = null;
   private lastHud: HudState | null = null;
+  /** Optional live view of the detectors, for the monitor panel on the drive screen. */
+  private feed: MonitorFeed | null = null;
   /** Alerts flagged while their event was still open and not yet stored. */
   private readonly pendingFalseAlarms = new Set<string>();
 
@@ -131,6 +135,7 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> {
       engine: this.engine,
       onUpdate: (update) => this.handleUpdate(update.started, update.ended),
       onFrame: (ms, now) => this.quality.report(ms, now),
+      onDebug: (frame) => this.feed?.onFrame(frame, this.engine.getDebugState()),
     });
     this.pipeline.start();
 
@@ -144,6 +149,19 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> {
     this.hudTimer = setInterval(() => this.publish(), HUD_INTERVAL_MS);
     this.heartbeatTimer = setInterval(() => void this.saveProvisional(), HEARTBEAT_MS);
     this.publish();
+  }
+
+  /** Attaches or detaches a live view. Detectors keep running either way. */
+  setFeed(feed: MonitorFeed | null): void {
+    this.feed = feed;
+  }
+
+  isActive(type: DetectionEventType): boolean {
+    return this.engine.isActive(type);
+  }
+
+  environment(): MonitorEnvironment {
+    return { profile: this.quality.profile.label, delegate: getFaceDelegate() ?? '--' };
   }
 
   /** Re-emits the HUD state, for example after connection or sync status changed. */
@@ -212,6 +230,7 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> {
       this.escalation.handleEnd(event);
       void this.persist(event);
     }
+    this.feed?.onEvents(started, ended);
     this.publish();
   }
 
