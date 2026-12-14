@@ -6,6 +6,7 @@ import { BASELINE_VERSION, closeDb, getDb, type StoredBaseline, type TripRecord 
 import { deleteAllLocalData, exportFileName, exportLocalData } from './dataExport';
 import {
   CONSENT_VERSION,
+  clearBaseline,
   DEFAULT_SETTINGS,
   hasValidConsent,
   loadBaseline,
@@ -71,6 +72,32 @@ describe('settings', () => {
     expect((await lookupBaseline()).outdated).toBe(true);
     await saveBaseline(baseline);
     expect(await lookupBaseline()).toMatchObject({ outdated: false, baseline: { version: BASELINE_VERSION } });
+  });
+});
+
+describe('recalibration', () => {
+  const first = { earOpen: 0.3, marRest: 0.1, pitch: 2, yaw: 1 };
+  const second = { earOpen: 0.28, marRest: 0.12, pitch: -3, yaw: 4 };
+
+  it('replaces the stored baseline and its timestamp', async () => {
+    await saveBaseline(first, new Date('2026-01-01T00:00:00Z'));
+    await saveBaseline(second, new Date('2026-02-01T00:00:00Z'));
+    expect(await loadBaseline()).toEqual({ baseline: second, version: BASELINE_VERSION, calibratedAt: '2026-02-01T00:00:00.000Z' });
+  });
+
+  it('clears the baseline so the next trip calibrates fresh', async () => {
+    await saveBaseline(first);
+    await clearBaseline();
+    expect(await lookupBaseline()).toEqual({ baseline: null, outdated: false });
+    await clearBaseline();
+    expect(await loadBaseline()).toBeNull();
+  });
+
+  it('keeps a current baseline that has no timestamp', async () => {
+    await (await getDb()).put('settings', { baseline: first, version: BASELINE_VERSION }, 'baseline');
+    const stored = await loadBaseline();
+    expect(stored?.baseline).toEqual(first);
+    expect(stored?.calibratedAt).toBeUndefined();
   });
 });
 

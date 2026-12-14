@@ -29,8 +29,8 @@ export interface StoredBaseline {
   baseline: Baseline;
   /** Baseline schema version. Records written before versioning have none and count as version 1. */
   version?: number;
-  /** ISO 8601 timestamp of the calibration. */
-  calibratedAt: string;
+  /** ISO 8601 timestamp of the calibration. Missing in records written before it was stored. */
+  calibratedAt?: string;
 }
 
 export interface LocalProfile {
