@@ -7,6 +7,7 @@ export interface DbCompany {
   id: string;
   name: string;
   invite_code: string;
+  active: boolean;
   created_at: string;
 }
 
@@ -15,6 +16,9 @@ export interface DbProfile {
   company_id: string | null;
   role: Role;
   full_name: string | null;
+  driver_code: string | null;
+  active: boolean;
+  email: string | null;
   created_at: string;
 }
 
