@@ -143,6 +143,11 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> {
     this.publish();
   }
 
+  /** Re-emits the HUD state, for example after connection or sync status changed. */
+  refresh(): void {
+    this.publish();
+  }
+
   /** The driver confirmed they are awake. */
   acknowledge(): void {
     this.escalation.acknowledge();
