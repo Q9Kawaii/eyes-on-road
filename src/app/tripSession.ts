@@ -1,0 +1,284 @@
+import type { Alarm } from '../alerts/alarm';
+import { EscalationController, type EscalationState } from '../alerts/escalation';
+import type { Flash } from '../alerts/flash';
+import type { Haptics } from '../alerts/haptics';
+import type { Voice } from '../alerts/voice';
+import type { CameraState } from '../camera/CameraManager';
+import { DetectionEngine } from '../detection/engine';
+import { DetectionPipeline } from '../detection/pipeline';
+import type { Baseline, DetectionEvent, EngineStatus } from '../detection/types';
+import { clearBackgroundNotification, notifyBackgrounded } from '../platform/notifications';
+import { BatteryMonitor } from '../platform/battery';
+import { AdaptiveQuality } from '../platform/performance';
+import { VisibilityMonitor } from '../platform/visibility';
+import { WakeLockManager } from '../platform/wakeLock';
+import { Emitter } from '../shared/emitter';
+import type { AppSettings, TripRecord } from '../storage/db';
+import { listEventsForTrip, saveEvent, saveTrip } from '../storage/trips';
+import type { Outbox } from '../sync/outbox';
+import type { VisionRuntime } from './runtime';
+import { buildTripRecord } from './tripSummary';
+
+export type WakeLockStatus = 'held' | 'lost' | 'unsupported';
+
+export interface HudState {
+  status: EngineStatus;
+  elapsedMs: number;
+  alert: EscalationState;
+  wakeLock: WakeLockStatus;
+  camera: CameraState;
+  reducedQuality: boolean;
+  /** Set after the app returned from the background; cleared by the driver. */
+  resume: { hiddenMs: number } | null;
+}
+
+export interface TripSessionDeps {
+  runtime: VisionRuntime;
+  alarm: Alarm;
+  voice: Voice;
+  haptics: Haptics;
+  flash: Flash;
+  /** Null in local-only mode: nothing is queued for synchronisation. */
+  outbox: Outbox | null;
+  settings: AppSettings;
+  baseline: Baseline;
+}
+
+const HUD_INTERVAL_MS = 500;
+const HEARTBEAT_MS = 60_000;
+const IDLE_STATUS: EngineStatus = { state: 'ok', fatigueScore: 0, perclos: 0, blinkRate: 0, lastEvent: null };
+
+/** Runs one trip: detection, alerts, persistence and platform safeguards. */
+export class TripSession extends Emitter<{ hud: HudState; error: Error }> {
+  readonly tripId = crypto.randomUUID();
+
+  private readonly engine: DetectionEngine;
+  private readonly escalation: EscalationController;
+  private readonly wakeLock: WakeLockManager;
+  private readonly battery = new BatteryMonitor();
+  private readonly quality: AdaptiveQuality;
+  private readonly visibility: VisibilityMonitor;
+  private pipeline: DetectionPipeline | null = null;
+  private readonly unsubscribers: (() => void)[] = [];
+  private hudTimer: ReturnType<typeof setInterval> | null = null;
+  private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+
+  private startedPerf = 0;
+  private startedAtIso = '';
+  private running = false;
+  private resume: HudState['resume'] = null;
+  private cameraLostAt: number | null = null;
+  private cameraLostEvent: DetectionEvent | null = null;
+  private lastHud: HudState | null = null;
+
+  constructor(private readonly deps: TripSessionDeps) {
+    super();
+    const { settings, alarm, voice, haptics, flash } = deps;
+    this.engine = new DetectionEngine({
+      tripId: this.tripId,
+      baseline: deps.baseline,
+      sensitivity: settings.sensitivity,
+    });
+    this.escalation = new EscalationController(
+      { alarm, voice, haptics, flash },
+      {
+        settings: {
+          voiceEnabled: settings.voiceEnabled,
+          volume: settings.volume,
+          vibrationEnabled: settings.vibrationEnabled,
+        },
+        onChange: () => this.publish(),
+      },
+    );
+    this.wakeLock = new WakeLockManager(() => this.publish());
+    this.quality = new AdaptiveQuality((profile) => {
+      this.pipeline?.setTargetFps(profile.fps);
+      void deps.runtime.applyProfile(profile);
+      this.publish();
+    });
+    this.visibility = new VisibilityMonitor({
+      onHidden: () => void notifyBackgrounded(),
+      onVisible: (at, hiddenMs) => this.handleReturn(at, hiddenMs),
+    });
+  }
+
+  get active(): boolean {
+    return this.running;
+  }
+
+  get wakeLockSupported(): boolean {
+    return this.wakeLock.supported;
+  }
+
+  /** Starts monitoring. The camera must already be running. */
+  async start(): Promise<void> {
+    const { runtime } = this.deps;
+    const models = await runtime.loadModels();
+    this.startedPerf = performance.now();
+    this.startedAtIso = new Date().toISOString();
+    this.running = true;
+
+    await this.saveProvisional();
+    this.wakeLock.request().catch(() => undefined);
+
+    this.pipeline = new DetectionPipeline({
+      video: runtime.video,
+      landmarker: models.landmarker,
+      phoneDetector: models.phoneDetector,
+      engine: this.engine,
+      onUpdate: (update) => this.handleUpdate(update.started, update.ended),
+      onFrame: (ms, now) => this.quality.report(ms, now),
+    });
+    this.pipeline.start();
+
+    this.visibility.start();
+    void this.battery.start((info) => this.quality.setBattery(info, performance.now()));
+    this.unsubscribers.push(
+      runtime.camera.on('state', (state) => this.handleCameraState(state)),
+      runtime.camera.on('unrecovered', () => this.handleCameraLost()),
+    );
+
+    this.hudTimer = setInterval(() => this.publish(), HUD_INTERVAL_MS);
+    this.heartbeatTimer = setInterval(() => void this.saveProvisional(), HEARTBEAT_MS);
+    this.publish();
+  }
+
+  /** The driver confirmed they are awake. */
+  acknowledge(): void {
+    this.escalation.acknowledge();
+    this.publish();
+  }
+
+  dismissResume(): void {
+    this.resume = null;
+    this.publish();
+  }
+
+  /** Ends the trip, saves it and returns the final record. */
+  async stop(): Promise<TripRecord> {
+    const endPerf = performance.now();
+    this.running = false;
+    this.pipeline?.stop();
+    this.visibility.stop();
+    this.battery.stop();
+    for (const unsubscribe of this.unsubscribers.splice(0)) unsubscribe();
+    if (this.hudTimer) clearInterval(this.hudTimer);
+    if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
+    this.hudTimer = null;
+    this.heartbeatTimer = null;
+
+    for (const event of this.engine.finish(endPerf)) await this.persist(event);
+    if (this.cameraLostEvent) {
+      await this.persist({ ...this.cameraLostEvent, durationMs: Math.max(0, endPerf - (this.cameraLostAt ?? endPerf)) });
+    }
+    this.escalation.reset();
+    this.deps.alarm.stop();
+    this.deps.flash.hide();
+    this.deps.voice.cancel();
+    this.deps.haptics.cancel();
+    await this.wakeLock.release();
+    this.wakeLock.dispose();
+    void clearBackgroundNotification();
+    this.deps.runtime.stopCamera();
+
+    const record = await this.buildRecord(new Date().toISOString(), endPerf - this.startedPerf);
+    await saveTrip(record);
+    await this.deps.outbox?.enqueueTrip(record.id);
+    this.clear();
+    return record;
+  }
+
+  private handleUpdate(started: readonly DetectionEvent[], ended: readonly DetectionEvent[]): void {
+    for (const event of started) this.escalation.handleStart(event);
+    for (const event of ended) {
+      this.escalation.handleEnd(event);
+      void this.persist(event);
+    }
+    this.publish();
+  }
+
+  private handleReturn(at: number, hiddenMs: number): void {
+    void clearBackgroundNotification();
+    if (!this.running) return;
+    const event = this.engine.recordEvent('TAMPER_APP_HIDDEN', 1, at - hiddenMs, hiddenMs);
+    void this.persist(event);
+    this.resume = { hiddenMs };
+    this.publish();
+  }
+
+  private handleCameraState(state: CameraState): void {
+    if (state === 'reconnecting') this.cameraLostAt ??= performance.now();
+    if (state === 'failed') this.handleCameraLost();
+    if (state === 'active') this.finishCameraLoss();
+    this.publish();
+  }
+
+  /** The camera did not come back in time: record the event and sound the alarm. */
+  private handleCameraLost(): void {
+    if (!this.running || this.cameraLostEvent) return;
+    const lostAt = this.cameraLostAt ?? performance.now();
+    this.cameraLostAt = lostAt;
+    this.cameraLostEvent = this.engine.recordEvent('CAMERA_LOST', 2, lostAt);
+    this.escalation.handleStart(this.cameraLostEvent);
+  }
+
+  private finishCameraLoss(): void {
+    const event = this.cameraLostEvent;
+    const lostAt = this.cameraLostAt;
+    this.cameraLostEvent = null;
+    this.cameraLostAt = null;
+    if (!event || lostAt === null) return;
+    const finished = { ...event, durationMs: Math.max(0, performance.now() - lostAt) };
+    this.escalation.handleEnd(finished);
+    void this.persist(finished);
+  }
+
+  private async persist(event: DetectionEvent): Promise<void> {
+    try {
+      await saveEvent(event);
+      await this.deps.outbox?.enqueueEvent(event);
+    } catch (error) {
+      this.emit('error', error instanceof Error ? error : new Error('Could not save an event'));
+    }
+  }
+
+  private async buildRecord(endedAt: string | null, durationMs: number): Promise<TripRecord> {
+    const device = this.deps.runtime.device;
+    return buildTripRecord({
+      id: this.tripId,
+      startedAt: this.startedAtIso,
+      endedAt,
+      source: device?.source ?? 'webcam',
+      device: device?.label ?? 'Camera',
+      durationMs,
+      summary: this.engine.summary(),
+      events: await listEventsForTrip(this.tripId),
+    });
+  }
+
+  /** Writes the in-progress trip so an interrupted session still leaves a record. */
+  private async saveProvisional(): Promise<void> {
+    try {
+      const record = await this.buildRecord(null, performance.now() - this.startedPerf);
+      await saveTrip(record);
+      await this.deps.outbox?.enqueueTrip(record.id);
+    } catch (error) {
+      this.emit('error', error instanceof Error ? error : new Error('Could not save the trip'));
+    }
+  }
+
+  private publish(): void {
+    if (!this.running && this.lastHud === null) return;
+    const hud: HudState = {
+      status: this.running ? this.engine.getStatus() : IDLE_STATUS,
+      elapsedMs: this.running ? performance.now() - this.startedPerf : (this.lastHud?.elapsedMs ?? 0),
+      alert: this.escalation.state,
+      wakeLock: !this.wakeLock.supported ? 'unsupported' : this.wakeLock.held ? 'held' : 'lost',
+      camera: this.deps.runtime.camera.state,
+      reducedQuality: this.quality.profile.label === 'reduced',
+      resume: this.resume,
+    };
+    this.lastHud = hud;
+    this.emit('hud', hud);
+  }
+}
