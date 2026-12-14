@@ -1,9 +1,11 @@
 import { CameraError } from '../camera/errors';
 import type { CameraDevice } from '../camera/devices';
+import { detectPlatform } from '../platform/inAppBrowser';
 import { requestNotificationPermission } from '../platform/notifications';
 import { allChecksPass, evaluateMount, type MountCheck } from '../vision/mountChecks';
 import { PreviewAnalyzer } from '../vision/previewAnalyzer';
 import { button, clear, el, field } from './dom';
+import { inAppBanner } from './inAppBanner';
 import { page, statusPills, type ScreenFactory } from './screen';
 
 const PHONE_GUIDE = [
@@ -22,6 +24,12 @@ const WEBCAM_GUIDE = [
   'Power the computer from the vehicle and keep it from overheating in direct sunlight.',
 ];
 
+const PERMISSION_STEPS: Record<'android' | 'ios' | 'other', string[]> = {
+  android: ['Tap the lock icon next to the address.', 'Choose Permissions, then Camera, then Allow.', 'Come back to this page and tap Try again.'],
+  ios: ['Tap aA in the address bar.', 'Choose Website Settings, then Camera, then Allow.', 'Tap Try again.'],
+  other: ['Click the camera or lock icon in the address bar.', 'Set Camera to Allow for this site.', 'Click Try again.'],
+};
+
 function deviceLabel(device: CameraDevice): string {
   const kind =
     device.facing === 'front' ? 'Front camera' : device.facing === 'rear' ? 'Rear camera' : 'Webcam';
@@ -37,7 +45,9 @@ export const setupScreen: ScreenFactory = (ctx) => {
   let modelsReady = false;
   let cameraReady = false;
 
-  const frame = el('div', { className: 'preview-frame' });
+  const previewStatus = el('p', { className: 'preview-status', text: 'Waiting for camera permission', attrs: { role: 'status' } });
+  const frame = el('div', { className: 'preview-frame' }, previewStatus);
+  const recovery = el('section', { className: 'notice notice-warn recovery', attrs: { hidden: '' } });
   const message = el('p', { className: 'error-text', attrs: { role: 'alert' } });
   const checkList = el('ul', { className: 'checklist', attrs: { 'aria-label': 'Camera placement checks' } });
   const picker = el('select', { attrs: { 'aria-label': 'Camera' } });
@@ -68,12 +78,35 @@ export const setupScreen: ScreenFactory = (ctx) => {
   };
   renderChecks(evaluateMount({ face: null, center: null, luminance: null, frameWidth: 0 }));
 
+  const setPreviewStatus = (text: string | null) => {
+    previewStatus.hidden = text === null;
+    if (text !== null) previewStatus.textContent = text;
+  };
+
+  const hideRecovery = () => {
+    recovery.hidden = true;
+    clear(recovery);
+  };
+
   const showError = (error: unknown) => {
+    const kind = error instanceof CameraError ? error.kind : 'Unknown';
     message.textContent = error instanceof CameraError ? error.message : 'The camera could not be started.';
+    setPreviewStatus(kind === 'PermissionDenied' ? 'Camera blocked' : kind === 'NotFound' ? 'No camera found' : 'Camera unavailable');
+    clear(recovery);
+    if (kind === 'PermissionDenied') {
+      recovery.append(
+        el('h2', { text: 'Allow camera access' }),
+        el('ol', { className: 'steps' }, ...PERMISSION_STEPS[detectPlatform(navigator.userAgent)].map((text) => el('li', { text }))),
+      );
+    }
+    recovery.append(button('Try again', () => void openCamera(picker.value || ctx.store.state.settings.cameraDeviceId), 'button-primary'));
+    recovery.hidden = false;
   };
 
   const openCamera = async (deviceId: string | null) => {
     message.textContent = '';
+    hideRecovery();
+    setPreviewStatus('Waiting for camera permission');
     cameraReady = false;
     analyzer?.stop();
     updateStart();
@@ -81,6 +114,7 @@ export const setupScreen: ScreenFactory = (ctx) => {
       await runtime.startCamera(deviceId);
       if (disposed) return;
       cameraReady = true;
+      setPreviewStatus(null);
       runtime.mount(frame, true);
       const devices = await runtime.camera.enumerate();
       fillPicker(devices);
@@ -92,6 +126,8 @@ export const setupScreen: ScreenFactory = (ctx) => {
 
   const fillPicker = (devices: readonly CameraDevice[]) => {
     clear(picker);
+    picker.disabled = devices.length === 0;
+    if (devices.length === 0) picker.append(el('option', { text: 'No camera available yet', attrs: { value: '', disabled: '', selected: '' } }));
     for (const device of devices) {
       picker.append(el('option', { text: deviceLabel(device), attrs: { value: device.deviceId } }));
     }
@@ -122,6 +158,10 @@ export const setupScreen: ScreenFactory = (ctx) => {
     }
   };
 
+  fillPicker([]);
+  const stopStreamListener = runtime.camera.on('stream', () => {
+    if (!cameraReady) setPreviewStatus('Starting camera');
+  });
   picker.addEventListener('change', () => void openCamera(picker.value));
 
   const testAlarm = button(
@@ -149,8 +189,9 @@ export const setupScreen: ScreenFactory = (ctx) => {
   const element = page(
     'Set up the camera',
     pills.element,
+    inAppBanner(),
     el('div', { className: 'setup-layout' },
-      el('div', { className: 'stack' }, frame, field('Camera', picker), message),
+      el('div', { className: 'stack' }, frame, field('Camera', picker), message, recovery),
       el('div', { className: 'stack' },
         el('section', { className: 'card' }, el('h2', { text: 'Placement checks' }), checkList, readyNote),
         el('section', { className: 'card stack' },
@@ -176,6 +217,7 @@ export const setupScreen: ScreenFactory = (ctx) => {
     element,
     dispose: () => {
       disposed = true;
+      stopStreamListener();
       analyzer?.stop();
       pills.dispose();
     },

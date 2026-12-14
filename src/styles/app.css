@@ -686,3 +686,32 @@ progress {
   align-items: center;
   gap: var(--space-3);
 }
+
+.notice-prominent {
+  border-width: 2px;
+}
+
+.notice-prominent a.button {
+  text-decoration: none;
+}
+
+.preview-status {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  background: rgba(11, 13, 16, 0.78);
+  color: var(--color-text);
+  font-weight: 600;
+  text-align: center;
+  pointer-events: none;
+}
+
+.preview-status[hidden] {
+  display: none;
+}
+
+.recovery {
+  margin: 0;
+}
