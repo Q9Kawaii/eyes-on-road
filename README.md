@@ -93,6 +93,8 @@ Requirements: Node.js 22 or newer.
 
 The first run downloads the MediaPipe models from Google's official storage and copies the WebAssembly runtime into `public/`. Open the printed address on a device with a camera. Camera access requires HTTPS or `localhost`.
 
+Install: every screen except the drive screen has an Install app button in the footer. It opens the browser's install prompt when one is available, and otherwise shows the steps for the current browser (Chrome, Samsung Internet, Safari, desktop Chrome or Edge). The button disappears once the app is installed.
+
 To try it on a phone, deploy a preview build or use a tunnel that provides HTTPS.
 
 ## Environment variables

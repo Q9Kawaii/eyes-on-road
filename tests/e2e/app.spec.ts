@@ -118,3 +118,17 @@ test('the live monitor renders a card for every detector', async ({ page }) => {
   await page.getByRole('button', { name: 'Overlay on' }).click();
   await expect(page.getByRole('button', { name: 'Overlay off' })).toBeVisible();
 });
+
+test('the footer offers Install app and shows manual steps when no prompt exists', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel(/I have read this and agree/).check();
+  await page.getByRole('button', { name: 'Accept and continue' }).click();
+  await expect(page.getByRole('heading', { name: 'Ready to drive' })).toBeVisible();
+
+  await page.locator('footer.app-footer').getByRole('button', { name: 'Install app' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('list')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+});
