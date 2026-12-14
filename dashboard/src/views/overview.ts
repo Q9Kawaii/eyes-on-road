@@ -36,7 +36,7 @@ export const overviewView: ViewFactory = (ctx) => {
           data.truncated ? notice('Very large result: only the most recent records are included in these figures.', 'warn') : null,
           el(
             'div',
-            { className: 'grid grid-kpi' },
+            { className: 'grid grid-kpi grid-kpi-nine' },
             kpi('Active drivers', String(kpis.activeDrivers), `last ${days} days`),
             kpi('Trips', String(kpis.trips)),
             kpi('Driving hours', formatHours(kpis.hours)),
