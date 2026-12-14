@@ -2,6 +2,7 @@ import { TripSession, type HudState } from '../app/tripSession';
 import { POLICY } from '../alerts/policy';
 import type { DriverState } from '../detection/types';
 import { button, el, eventLabel, formatDuration } from './dom';
+import { applyDriveTheme } from './driveTheme';
 import { onLongPress } from './longPress';
 import { MonitorView } from './monitor/view';
 import type { ScreenFactory } from './screen';
@@ -18,6 +19,7 @@ export const driveScreen: ScreenFactory = (ctx) => {
   let monitorOn = false;
   let monitor: MonitorView | null = null;
   const cleanups: (() => void)[] = [];
+  cleanups.push(applyDriveTheme(settings.driveTheme));
 
   const ringLabel = el('span', { className: 'ring-label' });
   const scoreValue = el('span', { className: 'score-value' });

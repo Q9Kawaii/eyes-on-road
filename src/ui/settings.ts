@@ -1,5 +1,6 @@
 import { listCameras } from '../camera/devices';
 import type { Sensitivity } from '../detection/types';
+import type { DriveTheme } from '../storage/db';
 import { deleteAllLocalData, downloadLocalData } from '../storage/dataExport';
 import { button, clear, el, field } from './dom';
 import { page, type ScreenFactory } from './screen';
@@ -10,6 +11,12 @@ const SENSITIVITY_OPTIONS: readonly { value: Sensitivity; label: string }[] = [
   { value: 'high', label: 'High: earlier warnings, more alerts' },
 ];
 
+const DRIVE_THEME_OPTIONS: readonly { value: DriveTheme; label: string }[] = [
+  { value: 'auto', label: 'Auto: dim when the device is in dark mode' },
+  { value: 'light', label: 'Light' },
+  { value: 'dim', label: 'Dim: low glare for night driving' },
+];
+
 export const settingsScreen: ScreenFactory = (ctx) => {
   const { settings, account } = ctx.store.state;
   const status = el('p', { className: 'field-hint', attrs: { role: 'status' } });
@@ -17,6 +24,10 @@ export const settingsScreen: ScreenFactory = (ctx) => {
   const sensitivity = el('select', {}, ...SENSITIVITY_OPTIONS.map((o) => el('option', { text: o.label, attrs: { value: o.value } })));
   sensitivity.value = settings.sensitivity;
   sensitivity.addEventListener('change', () => void ctx.updateSettings({ sensitivity: sensitivity.value as Sensitivity }));
+
+  const driveTheme = el('select', {}, ...DRIVE_THEME_OPTIONS.map((o) => el('option', { text: o.label, attrs: { value: o.value } })));
+  driveTheme.value = settings.driveTheme;
+  driveTheme.addEventListener('change', () => void ctx.updateSettings({ driveTheme: driveTheme.value as DriveTheme }));
 
   const voice = el('input', { attrs: { type: 'checkbox' } });
   voice.checked = settings.voiceEnabled;
@@ -70,6 +81,10 @@ export const settingsScreen: ScreenFactory = (ctx) => {
       field('Alarm volume', volume),
       test,
       status,
+    ),
+    el('section', { className: 'card stack' },
+      el('h2', { text: 'Appearance' }),
+      field('Drive screen', driveTheme, 'Only the drive screen changes. Everything else stays light.'),
     ),
     el('section', { className: 'card stack' },
       el('h2', { text: 'Camera' }),

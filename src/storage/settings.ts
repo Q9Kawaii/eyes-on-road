@@ -7,6 +7,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   volume: 0.8,
   vibrationEnabled: true,
   cameraDeviceId: null,
+  driveTheme: 'auto',
 };
 
 /** Bump when the consent text changes materially so drivers are asked again. */

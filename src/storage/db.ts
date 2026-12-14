@@ -4,6 +4,9 @@ import type { Baseline, DetectionEvent, Sensitivity } from '../detection/types';
 export const DB_NAME = 'eyes-on-road';
 export const DB_VERSION = 1;
 
+/** Appearance of the drive screen: follow the system, always light, or always dim. */
+export type DriveTheme = 'auto' | 'light' | 'dim';
+
 export interface AppSettings {
   sensitivity: Sensitivity;
   voiceEnabled: boolean;
@@ -12,6 +15,8 @@ export interface AppSettings {
   vibrationEnabled: boolean;
   /** Chosen camera, or null for the default front camera. */
   cameraDeviceId: string | null;
+  /** Theme of the drive screen. Every other screen stays light. */
+  driveTheme: DriveTheme;
 }
 
 /**
