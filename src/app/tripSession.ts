@@ -6,6 +6,7 @@ import type { Voice } from '../alerts/voice';
 import type { CameraState } from '../camera/CameraManager';
 import { DetectionEngine } from '../detection/engine';
 import { DetectionPipeline } from '../detection/pipeline';
+import { isAttentive } from '../detection/debug';
 import type { Baseline, DetectionEvent, DetectionEventType, EngineStatus } from '../detection/types';
 import { clearBackgroundNotification, notifyBackgrounded } from '../platform/notifications';
 import { BatteryMonitor } from '../platform/battery';
@@ -135,7 +136,11 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
       engine: this.engine,
       onUpdate: (update) => this.handleUpdate(update.started, update.ended),
       onFrame: (ms, now) => this.quality.report(ms, now),
-      onDebug: (frame) => this.feed?.onFrame(frame, this.engine.getDebugState()),
+      onDebug: (frame) => {
+        const state = this.engine.getDebugState();
+        this.escalation.observe(isAttentive(state));
+        this.feed?.onFrame(frame, state);
+      },
     });
     this.pipeline.start();
 
@@ -169,9 +174,9 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
     this.publish();
   }
 
-  /** The driver confirmed they are awake. */
-  acknowledge(): void {
-    this.escalation.acknowledge();
+  /** The driver tapped the level 3 banner: the siren pauses for a short time. */
+  silence(): void {
+    this.escalation.silence();
     this.publish();
   }
 

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AlertLevel, DetectionEvent, DetectionEventType } from '../detection/types';
 import { EscalationController, TIMING, type AlertSinks } from './escalation';
+import { POLICY } from './policy';
 
 function makeSinks() {
   return {
@@ -26,16 +27,48 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('EscalationController', () => {
-  it('plays the pattern for the event level and stops after the minimum duration once it ends', () => {
+describe('level 1', () => {
+  it('shows a banner only: no sound, voice, vibration or flash', () => {
     const sinks = makeSinks();
     const c = new EscalationController(sinks);
-    const e = event('EYES_CLOSED', 2);
+    const e = event('LOOK_AWAY', 1);
+    c.handleStart(e);
+    expect(c.state.level).toBe(1);
+    expect(sinks.alarm.play).not.toHaveBeenCalled();
+    expect(sinks.voice.speak).not.toHaveBeenCalled();
+    expect(sinks.haptics.vibrate).not.toHaveBeenCalled();
+    expect(sinks.flash.show).not.toHaveBeenCalled();
+
+    c.handleEnd(e);
+    vi.advanceTimersByTime(TIMING.minPlayMs[1] + TIMING.tickMs);
+    expect(c.state.level).toBe(0);
+  });
+
+  it('treats low light as a silent notice', () => {
+    const sinks = makeSinks();
+    const c = new EscalationController(sinks);
+    c.handleStart(event('LOW_LIGHT', 0));
+    expect(c.state.level).toBe(1);
+    expect(sinks.voice.speak).not.toHaveBeenCalled();
+  });
+
+  it('ignores other informational events', () => {
+    const c = new EscalationController(makeSinks());
+    c.handleStart(event('YAWN', 0));
+    expect(c.state.level).toBe(0);
+  });
+});
+
+describe('level 2', () => {
+  it('sounds the alarm, flashes, vibrates and speaks, then stops after the minimum time', () => {
+    const sinks = makeSinks();
+    const c = new EscalationController(sinks);
+    const e = event('PHONE_USE', 2);
     c.handleStart(e);
     expect(sinks.alarm.play).toHaveBeenLastCalledWith(2);
     expect(sinks.flash.show).toHaveBeenLastCalledWith(2);
     expect(sinks.haptics.vibrate).toHaveBeenCalledWith(2);
-    expect(sinks.voice.speak).toHaveBeenCalledWith('EYES_CLOSED', expect.any(Number));
+    expect(sinks.voice.speak).toHaveBeenCalledWith('PHONE_USE', expect.any(Number));
 
     vi.advanceTimersByTime(500);
     c.handleEnd(e);
@@ -46,105 +79,192 @@ describe('EscalationController', () => {
     expect(c.state.level).toBe(0);
   });
 
-  it('presents level 0 events by voice only', () => {
+  it('repeats vibration while the alarm sounds', () => {
     const sinks = makeSinks();
     const c = new EscalationController(sinks);
-    c.handleStart(event('LOW_LIGHT', 0));
-    expect(sinks.voice.speak).toHaveBeenCalledTimes(1);
-    expect(sinks.alarm.play).not.toHaveBeenCalled();
-    expect(sinks.flash.show).not.toHaveBeenCalled();
+    c.handleStart(event('PHONE_USE', 2));
+    expect(sinks.haptics.vibrate).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(TIMING.vibrateRepeatMs + TIMING.tickMs);
+    expect(sinks.haptics.vibrate.mock.calls.length).toBeGreaterThan(1);
   });
 
-  it('escalates an unresolved alert from level 1 to 2 to 3 and latches level 3', () => {
+  it('does not rise by persisting', () => {
+    const c = new EscalationController(makeSinks());
+    c.handleStart(event('PHONE_USE', 2));
+    vi.advanceTimersByTime(120_000);
+    expect(c.state.level).toBe(2);
+  });
+});
+
+describe('cooldowns and limits', () => {
+  it('stays quiet for a type for 30 s after its alert ended', () => {
     const sinks = makeSinks();
     const c = new EscalationController(sinks);
-    const e = event('LOOK_AWAY', 1);
-    c.handleStart(e);
+    const first = event('LOOK_AWAY', 1);
+    c.handleStart(first);
+    c.handleEnd(first);
+    vi.advanceTimersByTime(10_000);
+    c.handleStart(event('LOOK_AWAY', 1));
+    expect(c.state.level).toBe(0);
+
+    vi.advanceTimersByTime(POLICY.cooldownMs);
+    c.handleStart(event('LOOK_AWAY', 1));
     expect(c.state.level).toBe(1);
-    vi.advanceTimersByTime(TIMING.persistMs[1] + TIMING.tickMs);
-    expect(c.state.level).toBe(2);
-    vi.advanceTimersByTime(TIMING.persistMs[2] + TIMING.tickMs);
-    expect(c.state.level).toBe(3);
-    expect(c.state.needsAcknowledge).toBe(true);
+  });
+
+  it('allows one audible alert per 10 s and shows the next one silently', () => {
+    const sinks = makeSinks();
+    const c = new EscalationController(sinks);
+    const first = event('PHONE_USE', 2);
+    c.handleStart(first);
+    c.handleEnd(first);
+    vi.advanceTimersByTime(TIMING.minPlayMs[2] + TIMING.tickMs);
+    expect(sinks.alarm.play).toHaveBeenCalledTimes(1);
+
+    c.handleStart(event('NO_FACE', 2));
+    expect(sinks.alarm.play).toHaveBeenCalledTimes(1);
+    expect(sinks.voice.speak).toHaveBeenCalledTimes(1);
+    expect(c.state.level).toBe(1);
+  });
+
+  it('sounds the next alert again after the limit passes', () => {
+    const sinks = makeSinks();
+    const c = new EscalationController(sinks);
+    const first = event('PHONE_USE', 2);
+    c.handleStart(first);
+    c.handleEnd(first);
+    vi.advanceTimersByTime(POLICY.audibleGapMs + 1000);
+    c.handleStart(event('NO_FACE', 2));
+    expect(sinks.alarm.play).toHaveBeenCalledTimes(2);
+  });
+
+  it('speaks a type at most once per minute', () => {
+    const sinks = makeSinks();
+    const c = new EscalationController(sinks);
+    const first = event('MICROSLEEP', 3);
+    c.handleStart(first);
+    c.handleEnd(first);
+    c.observe(true);
+    vi.advanceTimersByTime(POLICY.recoverMs + 100);
+    c.handleStart(event('MICROSLEEP', 3));
+    expect(sinks.voice.speak).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('level 3', () => {
+  it('sounds the siren for a microsleep and speaks once', () => {
+    const sinks = makeSinks();
+    const c = new EscalationController(sinks);
+    c.handleStart(event('MICROSLEEP', 3));
+    expect(c.state).toEqual({ level: 3, silenced: false });
+    expect(sinks.alarm.play).toHaveBeenLastCalledWith(3);
+    expect(sinks.voice.speak).toHaveBeenCalledWith('MICROSLEEP', expect.any(Number));
+  });
+
+  it('ignores the audible limit for a microsleep', () => {
+    const sinks = makeSinks();
+    const c = new EscalationController(sinks);
+    c.handleStart(event('PHONE_USE', 2));
+    c.handleStart(event('MICROSLEEP', 3));
     expect(sinks.alarm.play).toHaveBeenLastCalledWith(3);
   });
 
-  it('keeps level 3 sounding after the event ends until acknowledged', () => {
+  it('keeps sounding after the event ends until the driver looks recovered', () => {
     const sinks = makeSinks();
     const c = new EscalationController(sinks);
     const e = event('MICROSLEEP', 3);
     c.handleStart(e);
     c.handleEnd(e);
     vi.advanceTimersByTime(60_000);
-    expect(c.state).toEqual({ level: 3, needsAcknowledge: true });
+    expect(c.state.level).toBe(3);
     expect(sinks.alarm.stop).not.toHaveBeenCalled();
+  });
 
-    c.acknowledge();
-    expect(c.state).toEqual({ level: 0, needsAcknowledge: false });
+  it('stops by itself after eyes are open and the face is forward for 1.5 s', () => {
+    const sinks = makeSinks();
+    const c = new EscalationController(sinks);
+    const e = event('MICROSLEEP', 3);
+    c.handleStart(e);
+    c.handleEnd(e);
+
+    c.observe(true);
+    vi.advanceTimersByTime(POLICY.recoverMs - 200);
+    c.observe(true);
+    expect(c.state.level).toBe(3);
+
+    vi.advanceTimersByTime(300);
+    c.observe(true);
+    expect(c.state.level).toBe(0);
     expect(sinks.alarm.stop).toHaveBeenCalledTimes(1);
   });
 
-  it('de-escalates active alerts to their base level on acknowledge', () => {
+  it('restarts the recovery time when the driver looks away or closes the eyes again', () => {
     const sinks = makeSinks();
     const c = new EscalationController(sinks);
-    c.handleStart(event('PHONE_USE', 2));
-    vi.advanceTimersByTime(TIMING.persistMs[2] + TIMING.tickMs);
+    c.handleStart(event('MICROSLEEP', 3));
+    c.observe(true);
+    vi.advanceTimersByTime(1200);
+    c.observe(false);
+    c.observe(true);
+    vi.advanceTimersByTime(1200);
+    c.observe(true);
     expect(c.state.level).toBe(3);
-    c.acknowledge();
-    expect(c.state).toEqual({ level: 2, needsAcknowledge: false });
+    vi.advanceTimersByTime(400);
+    c.observe(true);
+    expect(c.state.level).toBe(0);
   });
 
-  it('raises the level when the same event type repeats within two minutes', () => {
+  it('raises the second level 2 drowsiness alert within five minutes to level 3', () => {
     const sinks = makeSinks();
     const c = new EscalationController(sinks);
-    const first = event('HEAD_NOD', 1);
+    const first = event('EYES_CLOSED', 2);
     c.handleStart(first);
     c.handleEnd(first);
-    vi.advanceTimersByTime(30_000);
+    vi.advanceTimersByTime(60_000);
+    c.handleStart(event('HEAD_NOD', 2));
+    expect(c.state.level).toBe(3);
+  });
+
+  it('silences the siren for 30 s with one tap and then resumes', () => {
+    const sinks = makeSinks();
+    const c = new EscalationController(sinks);
+    c.handleStart(event('MICROSLEEP', 3));
+    c.silence();
+    expect(sinks.alarm.stop).toHaveBeenCalledTimes(1);
+    expect(c.state).toEqual({ level: 3, silenced: true });
+
+    vi.advanceTimersByTime(POLICY.silenceMs - 1000);
+    expect(sinks.alarm.play).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1000 + TIMING.tickMs);
+    expect(sinks.alarm.play).toHaveBeenCalledTimes(2);
+    expect(c.state).toEqual({ level: 3, silenced: false });
+  });
+
+  it('ignores a silence request when no siren is sounding', () => {
+    const sinks = makeSinks();
+    const c = new EscalationController(sinks);
+    c.silence();
+    expect(sinks.alarm.stop).not.toHaveBeenCalled();
+    expect(c.state.silenced).toBe(false);
+  });
+
+  it('does not carry a silence over to the next microsleep', () => {
+    const sinks = makeSinks();
+    const c = new EscalationController(sinks);
+    c.handleStart(event('MICROSLEEP', 3));
+    c.silence();
+    c.observe(true);
+    vi.advanceTimersByTime(POLICY.recoverMs + 100);
+    c.observe(true);
     expect(c.state.level).toBe(0);
 
-    c.handleStart(event('HEAD_NOD', 1));
-    expect(c.state.level).toBe(2);
+    c.observe(false);
+    c.handleStart(event('MICROSLEEP', 3));
+    expect(c.state).toEqual({ level: 3, silenced: false });
   });
+});
 
-  it('does not escalate for repeats older than two minutes', () => {
-    const sinks = makeSinks();
-    const c = new EscalationController(sinks);
-    const first = event('HEAD_NOD', 1);
-    c.handleStart(first);
-    c.handleEnd(first);
-    vi.advanceTimersByTime(TIMING.repeatWindowMs + 1000);
-    c.handleStart(event('HEAD_NOD', 1));
-    expect(c.state.level).toBe(1);
-  });
-
-  it('suppresses a re-announcement at the same level inside the cooldown', () => {
-    const sinks = makeSinks();
-    const c = new EscalationController(sinks);
-    // Repeats raise the level 1, 2, 3 and then stay capped at 3.
-    for (let i = 0; i < 3; i += 1) {
-      const e = event('NO_FACE', 1);
-      c.handleStart(e);
-      c.handleEnd(e);
-      vi.advanceTimersByTime(500);
-    }
-    expect(sinks.voice.speak).toHaveBeenCalledTimes(3);
-    c.handleStart(event('NO_FACE', 1));
-    expect(sinks.voice.speak).toHaveBeenCalledTimes(3);
-    vi.advanceTimersByTime(TIMING.cooldownMs);
-    c.handleStart(event('NO_FACE', 1));
-    expect(sinks.voice.speak).toHaveBeenCalledTimes(4);
-  });
-
-  it('repeats vibration while an alert is active', () => {
-    const sinks = makeSinks();
-    const c = new EscalationController(sinks);
-    c.handleStart(event('LOOK_AWAY', 1));
-    expect(sinks.haptics.vibrate).toHaveBeenCalledTimes(1);
-    vi.advanceTimersByTime(TIMING.vibrateRepeatMs + TIMING.tickMs);
-    expect(sinks.haptics.vibrate.mock.calls.length).toBeGreaterThan(1);
-  });
-
+describe('settings and state', () => {
   it('applies settings to the sinks', () => {
     const sinks = makeSinks();
     const c = new EscalationController(sinks, { settings: { volume: 0.5, voiceEnabled: false } });
@@ -158,8 +278,16 @@ describe('EscalationController', () => {
     const sinks = makeSinks();
     const onChange = vi.fn();
     const c = new EscalationController(sinks, { onChange });
-    const e = event('EYES_CLOSED', 2);
-    c.handleStart(e);
-    expect(onChange).toHaveBeenLastCalledWith({ level: 2, needsAcknowledge: false });
+    c.handleStart(event('PHONE_USE', 2));
+    expect(onChange).toHaveBeenLastCalledWith({ level: 2, silenced: false });
+  });
+
+  it('resets everything', () => {
+    const sinks = makeSinks();
+    const c = new EscalationController(sinks);
+    c.handleStart(event('MICROSLEEP', 3));
+    c.reset();
+    expect(c.state.level).toBe(0);
+    expect(sinks.alarm.stop).toHaveBeenCalled();
   });
 });

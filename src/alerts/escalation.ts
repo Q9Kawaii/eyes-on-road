@@ -2,6 +2,7 @@ import type { AlertLevel, DetectionEvent, DetectionEventType } from '../detectio
 import type { Alarm } from './alarm';
 import type { Flash } from './flash';
 import type { Haptics } from './haptics';
+import { AlertPolicy, POLICY } from './policy';
 import type { Voice } from './voice';
 
 export interface AlertSettings {
@@ -21,10 +22,10 @@ export interface AlertSinks {
 }
 
 export interface EscalationState {
-  /** Level currently being presented, 0 when silent. */
+  /** Level currently being presented, 0 when nothing is shown. Level 1 is a silent banner. */
   level: AlertLevel;
-  /** True while a level 3 alarm is latched until the driver acknowledges. */
-  needsAcknowledge: boolean;
+  /** True while the driver has silenced a level 3 siren. */
+  silenced: boolean;
 }
 
 export interface EscalationOptions {
@@ -34,13 +35,7 @@ export interface EscalationOptions {
 }
 
 export const TIMING = {
-  /** Repeats of the same event type inside this window raise the level. */
-  repeatWindowMs: 2 * 60_000,
-  /** The same type is not re-announced inside this window unless its level rises. */
-  cooldownMs: 6000,
-  /** An unresolved alert rises one level after this long at level 1 or 2. */
-  persistMs: { 1: 6000, 2: 10_000 },
-  /** Alerts sound at least this long even for brief events. */
+  /** A silent banner stays at least this long, even for a brief event. */
   minPlayMs: { 1: 2500, 2: 3000 },
   vibrateRepeatMs: 4000,
   tickMs: 250,
@@ -49,29 +44,31 @@ export const TIMING = {
 interface Alert {
   id: string;
   type: DetectionEventType;
-  baseLevel: AlertLevel;
   level: AlertLevel;
-  levelSince: number;
-  minUntil: number;
   ended: boolean;
+  /** Level 1 and 2 alerts stay at least until this time. */
+  minUntil: number;
 }
 
 /**
- * Maps detection events to alarm, voice, vibration and flash output.
+ * Maps detection events to a banner, alarm, voice, vibration and flash.
  *
- * Levels rise when a condition persists or when the same event type repeats
- * within two minutes. A level 3 alarm is latched and only stops when the driver
- * acknowledges it.
+ * Level 1 is a silent banner. Level 2 sounds the alarm. Level 3 is a siren
+ * for a microsleep or a repeated drowsiness alert; it does not block the
+ * screen and stops by itself once the driver's eyes are open and the face is
+ * forward for a moment. The cooldowns and rate limits live in AlertPolicy.
  */
 export class EscalationController {
   private readonly alerts = new Map<string, Alert>();
-  private readonly history = new Map<DetectionEventType, number[]>();
-  private readonly lastAnnounced = new Map<DetectionEventType, { at: number; level: AlertLevel }>();
+  private readonly policy = new AlertPolicy();
   private readonly now: () => number;
   private settings: AlertSettings;
   private timer: ReturnType<typeof setInterval> | null = null;
-  private latched = false;
   private output: AlertLevel = 0;
+  private sounding: AlertLevel = 0;
+  private silencedUntil = Number.NEGATIVE_INFINITY;
+  private attentiveSince: number | null = null;
+  private lastSilenced = false;
   private lastVibrateAt = Number.NEGATIVE_INFINITY;
 
   constructor(
@@ -84,7 +81,7 @@ export class EscalationController {
   }
 
   get state(): EscalationState {
-    return { level: this.output, needsAcknowledge: this.latched };
+    return { level: this.output, silenced: this.lastSilenced };
   }
 
   updateSettings(partial: Partial<AlertSettings>): void {
@@ -95,26 +92,18 @@ export class EscalationController {
   /** Handles an event that has just started. */
   handleStart(event: DetectionEvent): void {
     const now = this.now();
-    const level = this.levelFor(event, now);
-    const previous = this.lastAnnounced.get(event.type);
-    if (previous && now - previous.at < TIMING.cooldownMs && level <= previous.level) return;
-    this.lastAnnounced.set(event.type, { at: now, level });
-
-    if (level === 0) {
-      this.sinks.voice.speak(event.type, now);
-      return;
-    }
+    // Low light is a one-time notice: a silent banner, whatever the event level.
+    const base: AlertLevel = event.type === 'LOW_LIGHT' ? 1 : event.level;
+    const decision = this.policy.decide(event.type, base, now);
+    if (!decision) return;
     this.alerts.set(event.id, {
       id: event.id,
       type: event.type,
-      baseLevel: event.level,
-      level,
-      levelSince: now,
-      minUntil: now + (level === 3 ? 0 : TIMING.minPlayMs[level]),
+      level: decision.level,
       ended: false,
+      minUntil: now + (decision.level === 3 || decision.level === 0 ? 0 : TIMING.minPlayMs[decision.level]),
     });
-    if (level === 3) this.latched = true;
-    this.sinks.voice.speak(event.type, now);
+    if (decision.speak) this.sinks.voice.speak(event.type, now);
     this.startTimer();
     this.refresh();
   }
@@ -124,40 +113,39 @@ export class EscalationController {
     const alert = this.alerts.get(event.id);
     if (!alert) return;
     alert.ended = true;
+    this.policy.ended(alert.type, this.now());
     this.refresh();
   }
 
-  /** The driver confirmed they are awake: clears the latched alarm and de-escalates. */
-  acknowledge(): void {
-    const now = this.now();
-    this.latched = false;
-    for (const alert of [...this.alerts.values()]) {
-      if (alert.ended) {
-        this.alerts.delete(alert.id);
-      } else {
-        alert.level = alert.baseLevel;
-        alert.levelSince = now;
-      }
-    }
+  /**
+   * Reports whether the driver looks recovered: eyes open and face forward.
+   * Call it for every frame. A level 3 alert stops after this holds for a moment.
+   */
+  observe(attentive: boolean): void {
+    if (!attentive) this.attentiveSince = null;
+    else this.attentiveSince ??= this.now();
+    if (this.hasLevel3()) this.refresh();
+  }
+
+  /** The driver tapped the banner: the siren pauses for a short time. */
+  silence(): void {
+    if (!this.hasLevel3()) return;
+    this.silencedUntil = this.now() + POLICY.silenceMs;
     this.refresh();
   }
 
   /** Silences everything, for example when the trip ends. */
   reset(): void {
     this.alerts.clear();
-    this.latched = false;
-    this.history.clear();
-    this.lastAnnounced.clear();
+    this.policy.reset();
+    this.silencedUntil = Number.NEGATIVE_INFINITY;
+    this.attentiveSince = null;
     this.refresh();
   }
 
-  private levelFor(event: DetectionEvent, now: number): AlertLevel {
-    if (event.level === 0) return 0;
-    const recent = (this.history.get(event.type) ?? []).filter((t) => now - t < TIMING.repeatWindowMs);
-    recent.push(now);
-    this.history.set(event.type, recent);
-    const repeats = recent.length - 1;
-    return Math.min(3, event.level + Math.min(2, repeats)) as AlertLevel;
+  private hasLevel3(): boolean {
+    for (const alert of this.alerts.values()) if (alert.level === 3) return true;
+    return false;
   }
 
   private applySettings(): void {
@@ -176,45 +164,52 @@ export class EscalationController {
     this.timer = null;
   }
 
-  /** Advances persistence, expiry and output state. */
+  /** Expires finished alerts and updates the output. */
   private refresh(): void {
     const now = this.now();
+    const recovered = this.attentiveSince !== null && now - this.attentiveSince >= POLICY.recoverMs;
     let highest: AlertLevel = 0;
     for (const alert of [...this.alerts.values()]) {
-      if (alert.ended) {
-        if (now >= alert.minUntil) this.alerts.delete(alert.id);
-        else highest = Math.max(highest, alert.level) as AlertLevel;
+      if (alert.level === 3) {
+        if (recovered) this.alerts.delete(alert.id);
+        else highest = 3;
         continue;
       }
-      if (alert.level < 3 && now - alert.levelSince >= TIMING.persistMs[alert.level as 1 | 2]) {
-        alert.level = (alert.level + 1) as AlertLevel;
-        alert.levelSince = now;
-        if (alert.level === 3) this.latched = true;
+      if (alert.ended && now >= alert.minUntil) {
+        this.alerts.delete(alert.id);
+        continue;
       }
       highest = Math.max(highest, alert.level) as AlertLevel;
     }
-    const desired: AlertLevel = this.latched ? 3 : highest;
-    this.present(desired, now);
-    if (this.alerts.size === 0 && !this.latched) this.stopTimer();
+    if (highest < 3) this.silencedUntil = Number.NEGATIVE_INFINITY;
+    this.present(highest, now);
+    if (this.alerts.size === 0) this.stopTimer();
   }
 
   private present(desired: AlertLevel, now: number): void {
-    if (desired !== this.output) {
-      this.output = desired;
-      if (desired === 0) {
+    const silenced = desired === 3 && now < this.silencedUntil;
+    const sound: AlertLevel = desired >= 2 && !silenced ? desired : 0;
+    if (sound !== this.sounding) {
+      this.sounding = sound;
+      if (sound === 0) {
         this.sinks.alarm.stop();
         this.sinks.flash.hide();
         this.sinks.haptics.cancel();
       } else {
-        this.sinks.alarm.play(desired);
-        this.sinks.flash.show(desired);
-        this.sinks.haptics.vibrate(desired);
+        this.sinks.alarm.play(sound);
+        if (sound === 2) this.sinks.flash.show(2);
+        else this.sinks.flash.hide();
+        this.sinks.haptics.vibrate(sound);
         this.lastVibrateAt = now;
       }
-      this.options.onChange?.(this.state);
-    } else if (desired > 0 && now - this.lastVibrateAt >= TIMING.vibrateRepeatMs) {
-      this.sinks.haptics.vibrate(desired);
+    } else if (sound > 0 && now - this.lastVibrateAt >= TIMING.vibrateRepeatMs) {
+      this.sinks.haptics.vibrate(sound);
       this.lastVibrateAt = now;
+    }
+    if (desired !== this.output || silenced !== this.lastSilenced) {
+      this.output = desired;
+      this.lastSilenced = silenced;
+      this.options.onChange?.(this.state);
     }
   }
 }

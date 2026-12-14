@@ -2,7 +2,7 @@ import type { DetectionEventType } from '../detection/types';
 
 export const VOICE_MESSAGES: Partial<Record<DetectionEventType, string>> = {
   EYES_CLOSED: 'Eyes on the road',
-  MICROSLEEP: 'Wake up. Pull over when it is safe',
+  MICROSLEEP: 'Take a break soon',
   FATIGUE: 'You appear tired. Consider taking a break',
   HEAD_NOD: 'Stay alert',
   LOOK_AWAY: 'Eyes on the road',

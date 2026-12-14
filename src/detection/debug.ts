@@ -1,3 +1,4 @@
+import { RULES } from './config';
 import type { FaceMetrics } from './types';
 
 /** A normalised landmark. Coordinates are 0 to 1 across the frame. */
@@ -117,6 +118,14 @@ export interface EngineDebugState {
   fatigueScore: number;
   /** Highest level among open events. */
   maxLevel: number;
+}
+
+/**
+ * True while the driver looks recovered: face visible, eyes open and the head
+ * turned toward the road. A level 3 alert stops once this holds for a moment.
+ */
+export function isAttentive(s: Readonly<EngineDebugState>): boolean {
+  return s.faceVisible && !s.eyesClosed && Math.abs(s.yawDelta) < RULES.lookAwayYawDeg;
 }
 
 export function createEngineDebugState(): EngineDebugState {
