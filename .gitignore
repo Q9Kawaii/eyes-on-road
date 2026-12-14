@@ -8,3 +8,6 @@ public/mediapipe-wasm
 coverage
 *.log
 .DS_Store
+tests/fixtures/*.y4m
+test-results
+playwright-report
