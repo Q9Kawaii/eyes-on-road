@@ -119,6 +119,44 @@ test('the live monitor renders a card for every detector', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Overlay off' })).toBeVisible();
 });
 
+test('Recalibrate appears only with a stored calibration and starts the calibration flow', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel(/I have read this and agree/).check();
+  await page.getByRole('button', { name: 'Accept and continue' }).click();
+  await expect(page.getByRole('heading', { name: 'Ready to drive' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Recalibrate' })).toBeHidden();
+
+  // Seed a current calibration the way the app stores it, then reload so it is read.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open('eyes-on-road');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const tx = open.result.transaction('settings', 'readwrite');
+          tx.objectStore('settings').put(
+            { baseline: { earOpen: 0.3, marRest: 0.1, pitch: 0, yaw: 0, gazeH: 0, gazeV: 0 }, version: 3, calibratedAt: new Date().toISOString() },
+            'baseline',
+          );
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        };
+      }),
+  );
+  await page.reload();
+  await expect(page.getByText('Use after moving the phone, changing glasses or seat')).toBeVisible();
+  await page.getByRole('button', { name: 'Recalibrate' }).click();
+
+  // The camera is started first; its button leads to the calibration screen instead of a trip.
+  await expect(page.getByRole('heading', { name: 'Set up the camera' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Continue to calibration' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start trip' })).toHaveCount(0);
+
+  await page.goto('/#/settings');
+  await expect(page.getByText('Calibrated just now')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Recalibrate now' })).toBeVisible();
+});
+
 test('the footer offers Install app and shows manual steps when no prompt exists', async ({ page }) => {
   await page.goto('/');
   await page.getByLabel(/I have read this and agree/).check();

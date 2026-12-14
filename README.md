@@ -26,7 +26,7 @@ The screenshots are produced by `scripts/screenshots.mjs` against a production b
 ## Features
 
 - Detection of closed eyes, microsleeps, rising fatigue (PERCLOS), yawning, head nodding, looking away, phone use, a missing face and a blocked camera.
-- Per-driver calibration, so thresholds are relative to the driver's own open-eye and head-pose baseline. Three sensitivity levels.
+- Per-driver calibration, so thresholds are relative to the driver's own open-eye and head-pose baseline. Three sensitivity levels. Gaze is measured relative to the calibration, so an off-centre windscreen mount works. Drivers can recalibrate at any time from Home, Settings or the drive screen after moving the phone or changing glasses or seat, and can clear the calibration in Settings.
 - Calm alerts: level 1 is a silent banner, level 2 adds a tone, a spoken warning and vibration, and level 3 is a siren with a large banner that never blocks the screen and stops by itself once the driver's eyes are open and face is forward.
 - Works offline after the first load. Models and WebAssembly files are served from the application itself.
 - Safeguards for real use: screen wake lock, camera recovery, adaptive frame rate, tamper events when the page is hidden.

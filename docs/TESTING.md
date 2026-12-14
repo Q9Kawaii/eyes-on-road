@@ -39,7 +39,7 @@ Run with a second person driving or with the vehicle parked and running, never w
 1. Open the application in a regular browser (not an in-app browser). Accept consent. Confirm the camera preview shows the face.
 2. Check every placement item turns to OK at the intended mounting position, in daylight and at dusk.
 3. Run Test alarm. Confirm the tone is audible over engine and road noise.
-4. Calibrate. Look ahead naturally for ten seconds.
+4. Calibrate. Mount the phone where it will stay, then look at the road ahead, not at the phone, for ten seconds. To redo it later use Recalibrate on Home, Recalibrate now in Settings, or Recalibrate on the drive screen (shown only while no alert is active); cancelling keeps the old calibration. Clear calibration in Settings makes the next trip calibrate fresh.
 5. Close the eyes for three seconds. Expect a level 2 alert at 1.8 s, then the siren and the top banner at 2.5 s. Open the eyes and face forward: the siren stops after 1.5 s. Tap the banner during a siren to silence it for 30 s.
 6. Yawn widely for two seconds. Expect a yawn event.
 7. Nod the head forward. Expect a head nod event.
