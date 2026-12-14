@@ -517,3 +517,64 @@
 .drive-actions .button-quiet {
   grid-column: 1 / -1;
 }
+
+/* Narrow portrait phones: two cards per row need tighter spacing and stacked rows. */
+@media (max-width: 639px) {
+  .live {
+    padding: var(--space-2);
+  }
+
+  .mon-grid {
+    gap: var(--space-2);
+  }
+
+  .mon-card {
+    padding: var(--space-2) var(--space-2) var(--space-3);
+    border-left-width: 6px;
+  }
+
+  .mon-head {
+    flex-wrap: wrap;
+    gap: 2px var(--space-2);
+  }
+
+  .mon-light {
+    width: 14px;
+    height: 14px;
+  }
+
+  .mon-title {
+    font-size: var(--text-sm);
+  }
+
+  .mon-status {
+    flex-basis: 100%;
+    font-size: 0.65rem;
+  }
+
+  .mon-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .mon-label {
+    font-size: 0.8125rem;
+  }
+
+  .mon-big {
+    font-size: 1.5rem;
+  }
+
+  .mon-triple {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mon-blink-flash {
+    font-size: 1.1rem;
+  }
+
+  .mon-log-row {
+    grid-template-columns: 4.5rem minmax(0, 1fr) 2.5rem 4.5rem;
+    gap: var(--space-1);
+  }
+}

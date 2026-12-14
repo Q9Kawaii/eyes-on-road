@@ -163,8 +163,6 @@ function microsleepCard(): CardView {
       } else if (s.t > peakUntil) {
         peak = s.closedMs;
       }
-      firstLabel.set(`Eyes closed alert at ${formatSeconds(s.eyesClosedLimitMs)}`);
-      secondLabel.set(`Microsleep at ${formatSeconds(s.microsleepLimitMs)}`);
       firstText.set(`${formatSeconds(s.closedMs)} / ${formatSeconds(s.eyesClosedLimitMs)}`);
       secondText.set(`${formatSeconds(s.closedMs)} / ${formatSeconds(s.microsleepLimitMs)}`);
       first.set(s.closedMs / s.eyesClosedLimitMs, isActive('EYES_CLOSED') || isActive('MICROSLEEP') ? 'bad' : 'warn');
