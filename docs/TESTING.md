@@ -11,9 +11,26 @@ Vitest covers the pure logic: metrics, calibration, PERCLOS, the detection engin
     npx playwright install chromium
     npm run test:e2e
 
-The script builds the application, serves `dist` with `vite preview` and runs Chromium with `--use-fake-ui-for-media-stream` and `--use-fake-device-for-media-stream`, so camera permission is granted and the camera delivers a synthetic test pattern. The tests cover consent to camera setup, the dashboard sign in page and the in-app browser warning. They are skipped with a message if Chromium is not installed.
+The script builds the application, serves `dist` with `vite preview` and runs Chromium with `--use-fake-ui-for-media-stream` and `--use-fake-device-for-media-stream`, so camera permission is granted and the camera delivers a synthetic test pattern. The tests cover consent to camera setup, the dashboard sign in page, the in-app browser warning and the live monitor (every detector card renders over the fake camera). They are skipped with a message if Chromium is not installed.
 
 To feed a recorded face instead of the test pattern, place a `.y4m` video in `tests/fixtures`. The configuration passes it with `--use-file-for-media-stream`. Fixture videos are ignored by git because they are large. Convert with `ffmpeg -i clip.mp4 -pix_fmt yuv420p -vf scale=640:480 -r 30 clip.y4m`.
+
+## Demonstrating the detectors with the live monitor
+
+Open the home screen and choose Live detection monitor (or go to `#/live`). It runs the camera, the models and the detection engine exactly as a trip does, but saves nothing and sends nothing. If a calibration is stored it is used; otherwise a 10 second calibration runs first and applies to this screen only. Use Recalibrate when a different person sits in front of the camera.
+
+On a laptop or in landscape the preview is on the left and the detector cards on the right. On a portrait phone the preview is on top with two columns of cards below. The Sound switch (on by default) plays the alarm for level 2 and above events; a subtle flash shows for level 1 and above. The Overlay switch hides the drawing on the preview.
+
+Suggested demonstration, one detector at a time:
+
+1. Blink normally. Each blink lights BLINK for at least 0.4 s, raises the blink count and shows as a dip below the dashed threshold in the 10 second graph. Eyes shows CLOSED for the same minimum time and the thin marker on the microsleep bars keeps the longest recent closure.
+2. Close the eyes for about 1.5 s, then 2.5 s. The microsleep bars fill toward 1.2 s and 2.0 s and the events appear in the log with level and duration.
+3. Open the mouth wide for 2 s. The mouth outline turns amber, the yawn timer runs and a Yawn row is logged.
+4. Turn the head to the side for 3 s (Looking away) and nod forward (Head pose). The arrow on the preview follows the face direction.
+5. Hold a phone in view for 2 s. A red box with its score is drawn, and Phone use fills toward 1.5 s.
+6. Cover the lens (Camera quality, Face presence) and dim the room (Low light).
+
+Status lights are grey when idle, green when fine, amber while a condition builds and red once it triggers. Short conditions stay lit for at least 0.4 s. Values refresh about 15 times per second. The Performance card shows frame rate, processing time, quality profile and whether the GPU or CPU delegate is in use. The panel can also be shown during a trip with Show monitor on the drive screen.
 
 ## Manual in-car checklist
 

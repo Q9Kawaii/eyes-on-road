@@ -16,6 +16,7 @@ EyesOnRoad is an assistive tool. It can miss warning signs and it can raise fals
 - Safeguards for real use: screen wake lock, camera recovery, adaptive frame rate, tamper events when the page is hidden.
 - Driver feedback: an alert can be reported as a false alarm, locally and on the dashboard.
 - Fleet dashboard for managers: KPIs, trends, event breakdown, driver table with a risk badge, trip timelines, invite codes and role management.
+- Live detection monitor (`#/live`) for demonstrations: a large camera preview with an overlay of eye contours, mouth, head direction and phone boxes, a status card per detector with live numbers, and a live event log. Nothing on it is saved or synchronised. The same panel can be shown during a trip.
 - Consent screen, local data export and deletion.
 
 ## How it works

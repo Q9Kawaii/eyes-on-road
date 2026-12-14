@@ -36,6 +36,10 @@ The engine is a pure state machine: it receives per-frame metrics with a timesta
 
 Low sensitivity multiplies durations by 1.4 and high by 0.7. A blink shorter than 400 ms is not an event. A fatigue score from 0 to 100 combines PERCLOS, yawn rate, event counts and blink rate deviation.
 
+### Live monitor
+
+`#/live` runs a `LiveSession` (camera, pipeline, engine, no storage or outbox) and `TripSession` can feed the same view. The pipeline's `onDebug` callback delivers a reused `DebugFrame` (metrics, landmarks, phone boxes, fps) each frame, and `engine.getDebugState()` returns a reused `EngineDebugState` (thresholds, timers, blink count and latch, yawn count). The engine stays pure and allocation free per frame. `MonitorPanel` renders cards at about 15 Hz and latches short conditions; `OverlayRenderer` draws on a canvas each frame.
+
 ### Alerts
 
 `EscalationController` maps events to levels 1 to 3. Levels rise when a condition persists or repeats within two minutes. Level 3 latches until the driver acknowledges. Output is synthesised with Web Audio (no audio files), speech synthesis, vibration where supported and a full-screen flash. The audio context is unlocked by the tap that starts the trip.
