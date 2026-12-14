@@ -1,0 +1,412 @@
+import { isBlocked, isLowLight } from '../vision/frameQuality';
+import { COOLDOWN_MS, RULES, SENSITIVITY_FACTOR } from './config';
+import { fatigueTarget } from './fatigueScore';
+import { Perclos } from './perclos';
+import { PhoneUseDetector } from './phoneUse';
+import { Sustain } from './sustain';
+import type {
+  AlertLevel,
+  Baseline,
+  DetectionEvent,
+  DetectionEventType,
+  EngineStatus,
+  FrameLight,
+  FrameSample,
+  Sensitivity,
+} from './types';
+
+export interface EngineOptions {
+  tripId: string;
+  baseline: Baseline;
+  sensitivity?: Sensitivity;
+  /** Wall-clock epoch ms corresponding to sample time 0. Defaults to now at the first sample. */
+  epochOffsetMs?: number;
+  createId?: () => string;
+}
+
+export interface EngineUpdate {
+  /** Events that began during this update (alarms should fire for these). */
+  started: readonly DetectionEvent[];
+  /** Events that finished during this update, with final durationMs. Instant events appear in both lists. */
+  ended: readonly DetectionEvent[];
+}
+
+export interface TripSummary {
+  fatigueMax: number;
+  fatigueAvg: number;
+  alertCount: number;
+}
+
+interface ActiveEvent {
+  event: DetectionEvent;
+  onset: number;
+}
+
+const NO_EVENTS: readonly DetectionEvent[] = [];
+const NO_UPDATE: EngineUpdate = { started: NO_EVENTS, ended: NO_EVENTS };
+
+/** Contribution of each event type to the fatigue score's event term. */
+const EVENT_WEIGHT: Partial<Record<DetectionEventType, number>> = {
+  EYES_CLOSED: 1,
+  MICROSLEEP: 3,
+  HEAD_NOD: 1.5,
+  FATIGUE: 1,
+};
+
+const SCORE_TIME_CONSTANT_MS = 4000;
+
+/**
+ * Pure, deterministic detection state machine. It performs no I/O and reads no
+ * clock: every time value comes from the sample timestamps.
+ */
+export class DetectionEngine {
+  private readonly tripId: string;
+  private readonly baseline: Baseline;
+  private readonly createId: () => string;
+  private epochOffsetMs: number | null;
+  private factor: number;
+
+  private readonly active = new Map<DetectionEventType, ActiveEvent>();
+  private readonly lastEndedAt = new Map<DetectionEventType, number>();
+
+  private readonly closed = new Sustain(RULES.releaseHoldMs);
+  private readonly yawn = new Sustain(RULES.releaseHoldMs);
+  private readonly nod = new Sustain(RULES.releaseHoldMs);
+  private readonly lookAway = new Sustain(RULES.releaseHoldMs);
+  private readonly noFace = new Sustain(RULES.releaseHoldMs);
+  private readonly blocked = new Sustain(RULES.releaseHoldMs);
+  private readonly lowLight = new Sustain(RULES.releaseHoldMs);
+  private readonly perclos = new Perclos();
+  private phone: PhoneUseDetector;
+
+  private lastLight: FrameLight | null = null;
+  private lowLightFired = false;
+  private readonly blinks: number[] = [];
+  private readonly yawns: number[] = [];
+  private readonly weighted: { t: number; weight: number }[] = [];
+  private weightSum = 0;
+
+  private lastT: number | null = null;
+  private score = 0;
+  private scoreMax = 0;
+  private scoreTimeSum = 0;
+  private timeSum = 0;
+  private alerts = 0;
+  private latest: DetectionEvent | null = null;
+
+  private started: DetectionEvent[] | null = null;
+  private ended: DetectionEvent[] | null = null;
+
+  constructor(options: EngineOptions) {
+    this.tripId = options.tripId;
+    this.baseline = options.baseline;
+    this.createId = options.createId ?? (() => crypto.randomUUID());
+    this.epochOffsetMs = options.epochOffsetMs ?? null;
+    this.factor = SENSITIVITY_FACTOR[options.sensitivity ?? 'medium'];
+    this.phone = new PhoneUseDetector(RULES.phoneMs * this.factor);
+  }
+
+  setSensitivity(sensitivity: Sensitivity): void {
+    this.factor = SENSITIVITY_FACTOR[sensitivity];
+    this.phone = new PhoneUseDetector(RULES.phoneMs * this.factor);
+  }
+
+  /** Processes one frame and reports events that started or ended. */
+  update(sample: FrameSample): EngineUpdate {
+    const t = sample.t;
+    this.epochOffsetMs ??= Date.now() - t;
+    this.started = null;
+    this.ended = null;
+
+    if (this.lastT !== null && t - this.lastT > RULES.gapResetMs) this.restart(this.lastT);
+    const dt = this.lastT === null ? 0 : Math.max(0, t - this.lastT);
+    this.lastT = t;
+
+    if (sample.light) this.lastLight = sample.light;
+    const blockedNow = this.lastLight !== null && isBlocked(this.lastLight);
+    const lowNow = this.lastLight !== null && !blockedNow && isLowLight(this.lastLight);
+    const face = sample.face;
+    const f = this.factor;
+
+    // Eyes closed, blinks, microsleep.
+    const earThreshold = Math.max(this.baseline.earOpen * RULES.earCloseRatio, RULES.earFloor);
+    const eyesClosed = face !== null && face.ear < earThreshold;
+    const closedMs = this.closed.update(t, eyesClosed);
+    const episode = this.closed.endedDurationMs;
+    if (episode >= RULES.blinkMinMs && episode < RULES.blinkMaxMs) this.blinks.push(t);
+    this.perclos.add(t, eyesClosed);
+
+    if (closedMs >= RULES.microsleepMs * f) {
+      this.drive('EYES_CLOSED', t, null, this.closed, sample);
+      this.drive('MICROSLEEP', t, 3, this.closed, sample);
+    } else if (closedMs >= RULES.eyesClosedMs * f) {
+      this.drive('MICROSLEEP', t, null, this.closed, sample);
+      this.drive('EYES_CLOSED', t, 2, this.closed, sample);
+    } else {
+      this.drive('MICROSLEEP', t, null, this.closed, sample);
+      this.drive('EYES_CLOSED', t, null, this.closed, sample);
+    }
+
+    // Yawn.
+    const marThreshold = Math.max(RULES.yawnMar, this.baseline.marRest + RULES.yawnMarAboveRest);
+    const mouthOpen = face !== null && (face.mar > marThreshold || face.jawOpen > RULES.yawnJaw);
+    const yawnMs = this.yawn.update(t, mouthOpen);
+    if (this.drive('YAWN', t, yawnMs >= RULES.yawnMs * f ? 0 : null, this.yawn, sample)) {
+      this.yawns.push(t);
+    }
+
+    // Head nod. The sign of pitch from the transformation matrix is not verified
+    // on a device (the matrix is column-major, so the extracted angle may be the
+    // negated pitch). The absolute deviation from the calibrated baseline is used
+    // so detection does not depend on that sign.
+    const nodding = face !== null && Math.abs(face.pitch - this.baseline.pitch) > RULES.nodPitchDeg;
+    const nodMs = this.nod.update(t, nodding);
+    this.drive('HEAD_NOD', t, nodMs >= RULES.nodMs * f ? 2 : null, this.nod, sample);
+
+    // Looking away from the road.
+    const away =
+      face !== null &&
+      (Math.abs(face.yaw - this.baseline.yaw) > RULES.lookAwayYawDeg || face.gazeOff >= RULES.lookAwayGaze);
+    const awayMs = this.lookAway.update(t, away);
+    let awayLevel: AlertLevel | null = null;
+    if (awayMs >= RULES.lookAwayLevel2Ms * f) awayLevel = 2;
+    else if (awayMs >= RULES.lookAwayMs * f) awayLevel = 1;
+    this.drive('LOOK_AWAY', t, awayLevel, this.lookAway, sample);
+
+    // Phone use.
+    const phoneActive = this.phone.update(t, sample.phoneDetected);
+    this.drive('PHONE_USE', t, phoneActive ? 2 : null, null, sample);
+
+    // Missing face versus covered camera.
+    const noFaceMs = this.noFace.update(t, face === null && !blockedNow);
+    this.drive('NO_FACE', t, noFaceMs >= RULES.noFaceMs * f ? 1 : null, this.noFace, sample);
+    const blockedMs = this.blocked.update(t, face === null && blockedNow);
+    this.drive('CAMERA_BLOCKED', t, blockedMs >= RULES.blockedMs * f ? 1 : null, this.blocked, sample);
+
+    // Low light: a one-time warning per trip.
+    const lowMs = this.lowLight.update(t, lowNow);
+    const lowActive = this.active.has('LOW_LIGHT');
+    const lowWanted = lowMs >= RULES.lowLightMs && (lowActive || !this.lowLightFired);
+    if (this.drive('LOW_LIGHT', t, lowWanted ? 0 : null, this.lowLight, sample)) this.lowLightFired = true;
+
+    // Fatigue from PERCLOS and from repeated yawns.
+    this.evaluateFatigue(t, sample);
+
+    this.updateScore(t, dt);
+
+    if (!this.started && !this.ended) return NO_UPDATE;
+    return { started: this.started ?? NO_EVENTS, ended: this.ended ?? NO_EVENTS };
+  }
+
+  /** Records an event produced outside the frame loop (for example app hidden or camera lost). */
+  recordEvent(
+    type: DetectionEventType,
+    level: AlertLevel,
+    t: number,
+    durationMs = 0,
+    metrics: Record<string, number> = {},
+  ): DetectionEvent {
+    this.epochOffsetMs ??= Date.now() - t;
+    const event = this.createEvent(type, level, t, metrics);
+    event.durationMs = durationMs;
+    this.register(event);
+    return event;
+  }
+
+  /** Finalises every open event, for example when the trip stops. */
+  finish(t: number): readonly DetectionEvent[] {
+    const out: DetectionEvent[] = [];
+    for (const [type, entry] of this.active) {
+      out.push({ ...entry.event, durationMs: Math.max(0, t - entry.onset) });
+      this.lastEndedAt.set(type, t);
+    }
+    this.active.clear();
+    return out;
+  }
+
+  getStatus(): EngineStatus {
+    const now = this.lastT ?? 0;
+    let maxLevel = 0;
+    for (const { event } of this.active.values()) maxLevel = Math.max(maxLevel, event.level);
+    let state: EngineStatus['state'] = 'ok';
+    if (maxLevel >= 2 || this.score >= 70) state = 'danger';
+    else if (maxLevel >= 1 || this.score >= 40) state = 'caution';
+    return {
+      state,
+      fatigueScore: Math.round(this.score),
+      perclos: this.perclos.value(),
+      blinkRate: this.blinkRate(now) ?? 0,
+      lastEvent: this.latest,
+    };
+  }
+
+  summary(): TripSummary {
+    return {
+      fatigueMax: Math.round(this.scoreMax),
+      fatigueAvg: this.timeSum > 0 ? Math.round(this.scoreTimeSum / this.timeSum) : 0,
+      alertCount: this.alerts,
+    };
+  }
+
+  /** Blinks per minute, or null while there is not enough data. */
+  private blinkRate(now: number): number | null {
+    const cutoff = now - RULES.blinkWindowMs;
+    while (this.blinks.length > 0 && (this.blinks[0] ?? now) < cutoff) this.blinks.shift();
+    const coverage = Math.min(RULES.blinkWindowMs, this.perclos.coverageMs());
+    if (coverage < RULES.blinkRateWarmupMs) return null;
+    return (this.blinks.length * 60_000) / coverage;
+  }
+
+  private evaluateFatigue(t: number, sample: FrameSample): void {
+    const p = this.perclos.value();
+    const warmedUp = this.perclos.coverageMs() >= RULES.perclosWarmupMs;
+    const current = this.active.get('FATIGUE');
+    let level: AlertLevel | null = null;
+    if (warmedUp) {
+      if (p >= RULES.perclosLevel2) level = 2;
+      else if (p >= RULES.perclosLevel1) level = 1;
+      else if (current && p >= RULES.perclosRelease) level = 1;
+    }
+    this.drive('FATIGUE', t, level, null, sample);
+
+    const cutoff = t - RULES.yawnWindowMs;
+    while (this.yawns.length > 0 && (this.yawns[0] ?? t) < cutoff) this.yawns.shift();
+    if (this.yawns.length >= RULES.yawnsForFatigue && !this.active.has('FATIGUE') && this.cooledDown('FATIGUE', t)) {
+      const event = this.createEvent('FATIGUE', 1, t, { yawns: this.yawns.length, perclos: round(p) });
+      this.register(event);
+      this.lastEndedAt.set('FATIGUE', t);
+      this.started = [...(this.started ?? []), event];
+      this.ended = [...(this.ended ?? []), event];
+      this.yawns.length = 0;
+    }
+  }
+
+  private updateScore(t: number, dt: number): void {
+    const cutoff = t - RULES.eventWindowMs;
+    while (this.weighted.length > 0 && (this.weighted[0]?.t ?? t) < cutoff) {
+      this.weightSum -= this.weighted[0]?.weight ?? 0;
+      this.weighted.shift();
+    }
+    const target = fatigueTarget({
+      perclos: this.perclos.value(),
+      yawns: this.yawns.length,
+      eventWeight: Math.max(0, this.weightSum),
+      blinkRate: this.blinkRate(t),
+    });
+    const alpha = dt === 0 ? 1 : 1 - Math.exp(-dt / SCORE_TIME_CONSTANT_MS);
+    this.score = Math.min(100, Math.max(0, this.score + (target - this.score) * alpha));
+    this.scoreMax = Math.max(this.scoreMax, this.score);
+    this.scoreTimeSum += this.score * dt;
+    this.timeSum += dt;
+  }
+
+  /**
+   * Starts, escalates or ends the event of a type so that it matches the wanted
+   * level (null = condition not met). Returns true when a new event started.
+   * The sustain provides the true onset and last-true times; without one the
+   * event is timed from the current sample.
+   */
+  private drive(
+    type: DetectionEventType,
+    t: number,
+    wanted: AlertLevel | null,
+    sustain: Sustain | null,
+    sample: FrameSample,
+  ): boolean {
+    const current = this.active.get(type);
+    if (wanted === null) {
+      if (current) this.end(type, current, sustain?.lastTrueAt ?? t);
+      return false;
+    }
+    if (current) {
+      if (wanted <= current.event.level) return false;
+      this.end(type, current, t);
+    } else if (!this.cooledDown(type, t)) {
+      return false;
+    }
+    const onset = sustain?.onset ?? t;
+    const event = this.createEvent(type, wanted, onset, this.metricsFor(type, sample));
+    this.active.set(type, { event, onset });
+    this.register(event);
+    this.started = [...(this.started ?? []), event];
+    return true;
+  }
+
+  private end(type: DetectionEventType, entry: ActiveEvent, endT: number): void {
+    this.active.delete(type);
+    this.lastEndedAt.set(type, endT);
+    this.ended = [...(this.ended ?? []), { ...entry.event, durationMs: Math.max(0, endT - entry.onset) }];
+  }
+
+  private cooledDown(type: DetectionEventType, t: number): boolean {
+    const last = this.lastEndedAt.get(type);
+    return last === undefined || t - last >= (COOLDOWN_MS[type] ?? 0);
+  }
+
+  private register(event: DetectionEvent): void {
+    this.latest = event;
+    if (event.level >= 1) this.alerts += 1;
+    const weight = EVENT_WEIGHT[event.type];
+    if (weight) {
+      this.weighted.push({ t: this.lastT ?? 0, weight });
+      this.weightSum += weight;
+    }
+  }
+
+  private createEvent(
+    type: DetectionEventType,
+    level: AlertLevel,
+    t: number,
+    metrics: Record<string, number>,
+  ): DetectionEvent {
+    return {
+      id: this.createId(),
+      tripId: this.tripId,
+      type,
+      level,
+      startedAt: new Date((this.epochOffsetMs ?? 0) + t).toISOString(),
+      durationMs: 0,
+      metrics,
+    };
+  }
+
+  private metricsFor(type: DetectionEventType, sample: FrameSample): Record<string, number> {
+    const face = sample.face;
+    const light = this.lastLight;
+    switch (type) {
+      case 'EYES_CLOSED':
+      case 'MICROSLEEP':
+        return { ear: round(face?.ear ?? 0), baselineEar: round(this.baseline.earOpen) };
+      case 'YAWN':
+        return { mar: round(face?.mar ?? 0), jawOpen: round(face?.jawOpen ?? 0) };
+      case 'HEAD_NOD':
+        return { pitchDelta: round((face?.pitch ?? 0) - this.baseline.pitch) };
+      case 'LOOK_AWAY':
+        return { yawDelta: round((face?.yaw ?? 0) - this.baseline.yaw), gazeOff: round(face?.gazeOff ?? 0) };
+      case 'FATIGUE':
+        return { perclos: round(this.perclos.value()), score: Math.round(this.score) };
+      case 'PHONE_USE':
+        return { detectedMs: Math.round(this.phone.detectedMs(this.lastT ?? 0)) };
+      case 'CAMERA_BLOCKED':
+        return { luminance: round(light?.mean ?? 0), stdDev: round(light?.stdDev ?? 0) };
+      case 'LOW_LIGHT':
+        return { luminance: round(light?.mean ?? 0) };
+      default:
+        return {};
+    }
+  }
+
+  /** Closes open events and clears timers after a long gap (for example the app was suspended). */
+  private restart(lastT: number): void {
+    for (const [type, entry] of [...this.active]) this.end(type, entry, lastT);
+    for (const s of [this.closed, this.yawn, this.nod, this.lookAway, this.noFace, this.blocked, this.lowLight]) {
+      s.reset();
+    }
+    this.perclos.reset();
+    this.phone.reset();
+  }
+}
+
+function round(value: number): number {
+  return Math.round(value * 1000) / 1000;
+}
