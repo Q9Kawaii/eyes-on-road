@@ -40,6 +40,17 @@ export function validateCredentials(email: string, password: string): string | n
   return null;
 }
 
+export const MIN_COMPANY_NAME_LENGTH = 2;
+export const MAX_COMPANY_NAME_LENGTH = 120;
+
+/** Returns a message when the company name is not acceptable, or null. */
+export function validateCompanyName(name: string): string | null {
+  const length = name.trim().length;
+  if (length < MIN_COMPANY_NAME_LENGTH) return `The company name must have at least ${MIN_COMPANY_NAME_LENGTH} characters.`;
+  if (length > MAX_COMPANY_NAME_LENGTH) return `The company name must have at most ${MAX_COMPANY_NAME_LENGTH} characters.`;
+  return null;
+}
+
 export function normalizeInviteCode(code: string): string {
   return code.trim().toUpperCase();
 }
@@ -102,6 +113,17 @@ export class AuthService extends Emitter<{ change: AccountState }> {
     const normalized = normalizeInviteCode(code);
     if (normalized.length === 0) return 'Enter the invite code from your fleet manager.';
     const { error } = await this.client.rpc('join_company', { code: normalized });
+    if (error) return error.message;
+    await this.refresh(this.current.userId, this.current.email);
+    return null;
+  }
+
+  /** Creates a company and makes the caller its administrator. Returns an error message, or null on success. */
+  async createCompany(name: string): Promise<string | null> {
+    if (!this.client || !this.current.userId) return 'Sign in before creating a company.';
+    const invalid = validateCompanyName(name);
+    if (invalid) return invalid;
+    const { error } = await this.client.rpc('create_company', { company_name: name.trim() });
     if (error) return error.message;
     await this.refresh(this.current.userId, this.current.email);
     return null;
