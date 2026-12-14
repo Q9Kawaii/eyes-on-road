@@ -98,7 +98,6 @@ const shot = async (page, name) => {
   const page = await context.newPage();
   await page.goto(`${BASE}/`);
   await page.getByLabel(/I have read this and agree/).check();
-  await shot(page, 'driver-consent.png');
   await page.getByRole('button', { name: 'Accept and continue' }).click();
   await page.getByRole('heading', { name: 'Ready to drive' }).waitFor();
   await shot(page, 'driver-home.png');
@@ -143,17 +142,6 @@ const shot = async (page, name) => {
     await page.emulateMedia({ colorScheme: 'dark' });
     await page.waitForTimeout(400);
     await shot(page, 'drive-dim.png');
-    await page.emulateMedia({ colorScheme: 'light' });
-    // Quality check only: force the danger look.
-    await page.evaluate(() => {
-      const root = document.querySelector('.drive');
-      root.className = 'drive drive-danger';
-      const siren = document.querySelector('.alert-siren');
-      siren.hidden = false;
-      siren.querySelector('.alert-siren-message').textContent = 'Drowsiness detected. Find a safe place to stop.';
-    });
-    await page.waitForTimeout(300);
-    await shot(page, 'drive-danger.png');
   } else {
     console.log('drive screen not reachable');
   }
