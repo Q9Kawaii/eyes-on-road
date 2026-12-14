@@ -26,7 +26,7 @@ The screenshots are produced by `scripts/screenshots.mjs` against a production b
 ## Features
 
 - Detection of closed eyes, microsleeps, rising fatigue (PERCLOS), yawning, head nodding, looking away, phone use, a missing face and a blocked camera.
-- Per-driver calibration, so thresholds are relative to the driver's own open-eye and head-pose baseline. Three sensitivity levels. Gaze is measured relative to the calibration, so an off-centre windscreen mount works. Drivers can recalibrate at any time from Home, Settings or the drive screen after moving the phone or changing glasses or seat, and can clear the calibration in Settings.
+- Per-driver calibration, so thresholds are relative to the driver's own open-eye and head-pose baseline. Three sensitivity levels, set per driver by the employer. Gaze is measured relative to the calibration, so an off-centre windscreen mount works. Drivers can recalibrate at any time from Home, Settings or the drive screen after moving the phone or changing glasses or seat, and can clear the calibration in Settings.
 - Calm alerts: level 1 is a silent banner, level 2 adds a tone, a spoken warning and vibration, and level 3 is a siren with a large banner that never blocks the screen and stops by itself once the driver's eyes are open and face is forward.
 - Works offline after the first load. Models and WebAssembly files are served from the application itself.
 - Safeguards for real use: screen wake lock, camera recovery, adaptive frame rate, tamper events when the page is hidden.
@@ -88,12 +88,14 @@ Frames never leave the vision stage. The engine receives numbers, not images. Se
 Requirements: Node.js 22 or newer.
 
     npm install
-    cp .env.example .env     # optional, enables accounts and fleet sync
+    cp .env.example .env     # required for drivers to sign in (Supabase URL and public key)
     npm run dev
 
 The first run downloads the MediaPipe models from Google's official storage and copies the WebAssembly runtime into `public/`. Open the printed address on a device with a camera. Camera access requires HTTPS or `localhost`.
 
-Install: every screen except the drive screen has an Install app button in the footer. It opens the browser's install prompt when one is available, and otherwise shows the steps for the current browser (Chrome, Samsung Internet, Safari, desktop Chrome or Edge). The button disappears once the app is installed.
+Using the app: a driver signs in first, with the company code, Driver ID and PIN from the employer. Without a sign-in no other screen opens, and staff or deactivated accounts are refused. After the consent screen, Home has the Start trip button, and a bottom bar leads to Live detection, Trip history and Settings (it is hidden on the drive and calibration screens). Alert settings (sensitivity, spoken warnings, volume, vibration) are set per driver by the employer in the fleet dashboard. The app reads them at sign in, at start and before each trip, keeps the last values for offline use, and shows them read-only in Settings. Settings also has Sign out.
+
+Install: on Home the Install app button sits in a slim row above the bottom bar; on other screens it is in the page footer. It opens the browser's install prompt when one is available, and otherwise shows the steps for the current browser (Chrome, Samsung Internet, Safari, desktop Chrome or Edge). The button disappears once the app is installed.
 
 To try it on a phone, deploy a preview build or use a tunnel that provides HTTPS.
 
@@ -146,7 +148,7 @@ See [docs/TESTING.md](docs/TESTING.md) for the in-car checklist and the plan for
 
 - Video is analysed in memory on the device. No image or video is stored or transmitted.
 - Local storage holds settings, the calibration baseline, trip summaries and event records.
-- With an account in a company, event records and trip summaries are sent to that company's employer and managers. Drivers see only their own data.
+- Drivers must sign in, so event records and trip summaries are sent to that company's employer and managers. Drivers see only their own data.
 - The Settings screen exports or deletes all local data.
 
 Details are in [docs/SECURITY.md](docs/SECURITY.md).

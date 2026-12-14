@@ -37,7 +37,11 @@ On Driver accounts, employers and managers add a driver with a Driver ID (2 to 3
 - Deactivate stops the driver from signing in. Reactivate restores access. Data stays.
 - The table shows Driver ID, name, status and the last trip within 90 days.
 
-The driver opens the app, then Account, and enters the company code, Driver ID and PIN. The company code is also shown on the Driver accounts and Team pages.
+The driver opens the app, which shows the sign-in screen, and enters the company code, Driver ID and PIN. The app does not work without signing in, and staff or deactivated accounts are turned away. The company code is also shown on the Driver accounts and Team pages.
+
+## Alert settings per driver
+
+On a driver's detail page, employers, managers and the platform owner see an Alert settings card: sensitivity (Low: fewer alerts and later warnings, Medium: balanced, High: earlier warnings and more alerts), spoken warnings, volume and vibration. Save stores them for that driver and shows "Last changed <time> ago by <name>". The Driver accounts table links to the same page. A driver without saved settings uses the defaults: Medium, spoken warnings on, volume 80%, vibration on. Drivers cannot change these values; the app applies changes at the next sign in, app start or trip, and keeps the last values when offline.
 
 ## Team
 
@@ -56,7 +60,7 @@ The platform owner account never belongs to a company. Adding the owner's email,
 - Companies (platform owner): list, create, activate and deactivate, add employer.
 - Overview: key figures for 7, 30 or 90 days, a fleet trend and the alert type breakdown.
 - Drivers: sortable, searchable table with CSV export.
-- Driver detail: figures, trend, trips and recent events for one driver.
+- Driver detail: alert settings, figures, trend, trips and recent events for one driver.
 - Trip detail: event timeline on a time axis. Dashed outlines mark alerts that the driver reported as false alarms.
 - Driver accounts: Driver IDs, PINs and status.
 - Team: company code, staff, roles and status.

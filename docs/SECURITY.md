@@ -27,6 +27,7 @@ All tables have row level security enabled.
 - `platform_admins` lists the owner's email. `is_superadmin()` is true for a confirmed account with a listed email and is the basis of the owner's read access and company administration.
 - Procedures `create_company` and `set_member_role` are `security definer`, check the caller and are granted to authenticated users only. Only the owner creates companies. Employers change roles inside their company and cannot assign the employer role or change their own role. `join_company` is no longer callable.
 - Inactive profiles cannot insert trips or events.
+- `driver_alert_settings` holds the alert settings of each driver. A driver reads only their own row and cannot change it. Employers and managers of the driver's company and the platform owner read, insert and update it, decided by `can_manage_driver()` (a `security definer` function with a fixed `search_path`, not callable anonymously). Inserts and updates must set `updated_by` to the caller. No row means the defaults apply.
 
 The client uses only the public key. No service key is shipped.
 
@@ -67,6 +68,10 @@ Because inline styles are blocked, the code sets presentation through classes an
 Synchronised data: trip start and end, source (phone or webcam), device label, fatigue figures, alert counts, and per event the type, level, time, duration and a few small numeric metrics. Not synchronised: images, video, landmarks, location, audio.
 
 Location is not collected. The dashboard shows no distance or route.
+
+## Driver sign-in
+
+The driver app requires a driver sign-in (company code, Driver ID and PIN) before any screen other than sign-in opens. Only active driver accounts with a company are accepted; staff, the platform owner and deactivated drivers are signed out with a message. The session is kept by the Supabase client, so the app works offline after the first sign-in, and the last known profile is cached locally for offline starts. The privacy guarantee is unchanged: video is analysed on the device and never sent.
 
 ## Consent
 
