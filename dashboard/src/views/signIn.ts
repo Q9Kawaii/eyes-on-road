@@ -97,8 +97,8 @@ export function signInView(auth: AuthService, unavailable: boolean, initialError
             'div',
             { className: 'auth-links' },
             mode === 'password'
-              ? button('Email me a sign-in link', () => setMode('link'), 'button-quiet')
-              : button('Use a password instead', () => setMode('password'), 'button-quiet'),
+              ? button('Email me a sign-in link', () => setMode('link'), 'link-button')
+              : button('Use a password instead', () => setMode('password'), 'link-button'),
             button('Forgot password?', () => setMode('forgot'), 'link-button'),
           ),
       el('p', { className: 'fine-print auth-note', text: 'Accounts are created by your administrator. Drivers sign in on the driver app with their Driver ID and PIN.' }),

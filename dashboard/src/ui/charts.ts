@@ -50,7 +50,7 @@ function figure(title: string, chart: SVGSVGElement, table: HTMLElement): HTMLEl
   );
 }
 
-const LINE = { width: 720, height: 280, left: 48, right: 16, top: 16, bottom: 36 };
+const LINE = { width: 720, height: 288, left: 48, right: 16, top: 32, bottom: 36 };
 
 /** Responsive line chart. The viewBox scales to the container width. */
 export function lineChart(options: LineChartOptions): HTMLElement {
@@ -87,7 +87,7 @@ export function lineChart(options: LineChartOptions): HTMLElement {
     const anchor = index === 0 ? 'start' : index === last ? 'end' : 'middle';
     root.append(svg('text', { x: x(index), y: height - 12, class: 'chart-axis', 'text-anchor': anchor }, point.label));
   }
-  root.append(svg('text', { x: 12, y: top + 4, class: 'chart-axis chart-axis-label', 'text-anchor': 'start' }, options.yLabel));
+  root.append(svg('text', { x: 12, y: 12, class: 'chart-axis chart-axis-label', 'text-anchor': 'start' }, options.yLabel));
 
   // One path segment per run of consecutive values so gaps stay visible.
   let segment: string[] = [];
