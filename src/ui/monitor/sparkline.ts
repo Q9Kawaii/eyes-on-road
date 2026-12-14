@@ -56,7 +56,8 @@ export class Sparkline {
   draw(now: number, threshold: number): void {
     const ctx = this.context;
     if (!ctx) return;
-    if (this.cssWidth === 0) this.resize();
+    // The size is kept up to date by the resize observer; a hidden canvas has none and is not drawn.
+    if (this.cssWidth === 0) return;
     ctx.clearRect(0, 0, this.cssWidth, this.cssHeight);
     this.now = now;
     this.threshold = threshold;

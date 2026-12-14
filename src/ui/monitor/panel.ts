@@ -4,10 +4,11 @@ import { el, eventLabel, formatDurationShort } from '../dom';
 import type { MonitorEnvironment } from '../../app/monitorFeed';
 import { createCards, type CardContext, type CardView } from './cards';
 import { EventLog, type LogEntry } from './eventLog';
+import { Presence } from './presence';
 import { Sparkline } from './sparkline';
 
-/** DOM writes happen at about 15 Hz even when frames arrive faster. */
-export const RENDER_INTERVAL_MS = 66;
+/** DOM writes happen at most about nine times a second, however fast frames arrive. */
+export const RENDER_INTERVAL_MS = 110;
 
 export interface PanelOptions {
   isActive: (type: DetectionEventType) => boolean;
@@ -24,8 +25,8 @@ function clockTime(epochMs: number): string {
 
 /**
  * The detector cards and the live event log. Feed it every frame with
- * `push()`; it updates the sparkline each time but touches the DOM only about
- * 15 times a second. Short conditions are latched so they stay visible.
+ * `push()`; it records samples each time but touches the DOM and the canvas only
+ * about nine times a second, and not at all while the cards are out of sight. Short conditions are latched so they stay visible.
  */
 export class MonitorPanel {
   /** Grid of detector cards. */
@@ -39,6 +40,7 @@ export class MonitorPanel {
   private readonly list = el('ol', { className: 'mon-log-list', attrs: { 'aria-label': 'Detected events, newest first' } });
   private readonly empty = el('p', { className: 'mon-empty', text: EMPTY_TEXT });
   private readonly context: CardContext;
+  private readonly presence: Presence;
   private lastRenderT = Number.NEGATIVE_INFINITY;
   private lastLogRevision = -1;
   private blinkCount = 0;
@@ -62,6 +64,7 @@ export class MonitorPanel {
       mirrored: true,
       isActive: options.isActive,
     };
+    this.presence = new Presence(this.cardsElement);
     this.renderLog();
   }
 
@@ -77,7 +80,7 @@ export class MonitorPanel {
       if (s.blinkCount > this.blinkCount) this.addBlink(s.lastBlinkMs);
       this.blinkCount = s.blinkCount;
     }
-    if (s.t - this.lastRenderT < RENDER_INTERVAL_MS) return;
+    if (s.t - this.lastRenderT < RENDER_INTERVAL_MS || !this.presence.visible) return;
     this.lastRenderT = s.t;
     this.render(frame, s);
   }
@@ -112,6 +115,7 @@ export class MonitorPanel {
 
   dispose(): void {
     this.spark.dispose();
+    this.presence.dispose();
   }
 
   private addBlink(durationMs: number): void {

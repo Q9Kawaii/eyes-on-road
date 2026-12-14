@@ -13,6 +13,7 @@ import {
   type Direction,
   type Viewport,
 } from './geometry';
+import { Presence } from './presence';
 
 const GREEN = '#3ddc84';
 const RED = '#ff4d4f';
@@ -35,12 +36,14 @@ export class OverlayRenderer {
   private readonly bounds: Bounds = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
   private readonly direction: Direction = { dx: 0, dy: 0 };
   private resizeObserver: ResizeObserver | null = null;
+  private readonly presence: Presence;
 
   enabled = true;
   mirrored = true;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.context = canvas.getContext('2d');
+    this.presence = new Presence(canvas);
     if (typeof ResizeObserver === 'function') {
       this.resizeObserver = new ResizeObserver(() => this.resize());
       this.resizeObserver.observe(canvas);
@@ -51,6 +54,7 @@ export class OverlayRenderer {
   dispose(): void {
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
+    this.presence.dispose();
   }
 
   clear(): void {
@@ -73,7 +77,9 @@ export class OverlayRenderer {
 
   draw(frame: DebugFrame, state: Readonly<EngineDebugState>): void {
     const ctx = this.context;
-    if (!ctx) return;
+    // Nothing is drawn for a hidden canvas or a page in the background. The size comes from the
+    // resize observer, so drawing never reads the layout.
+    if (!ctx || !this.presence.visible) return;
     ctx.clearRect(0, 0, this.cssWidth, this.cssHeight);
     if (!this.enabled || frame.videoWidth === 0) return;
     const vp = computeViewport(frame.videoWidth, frame.videoHeight, this.cssWidth, this.cssHeight, this.mirrored);
