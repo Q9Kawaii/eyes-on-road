@@ -20,6 +20,7 @@ import { Emitter } from '../shared/emitter';
 import type { AppSettings, TripRecord } from '../storage/db';
 import { listEventsForTrip, saveEvent, saveTrip } from '../storage/trips';
 import { getFaceDelegate } from '../vision/delegate';
+import { ConnectivityTracker, type OfflinePeriod } from './connectivity';
 import { flagFalseAlarm } from './feedback';
 import { LivePublisher, type LivePushConfig } from './livePublisher';
 import { snapshotFromMonitor } from './liveSnapshot';
@@ -40,6 +41,8 @@ export interface HudState {
   reducedQuality: boolean;
   /** Set after the app returned from the background; cleared by the driver. */
   resume: { hiddenMs: number } | null;
+  /** The phone has no connection, so the live view is unavailable. */
+  offline: boolean;
 }
 
 export interface TripSessionDeps {
@@ -92,6 +95,10 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
   private lastFrame: DebugFrame | null = null;
   private batteryInfo: BatteryInfo | null = null;
   private detectionPaused = false;
+  private tracker: ConnectivityTracker | null = null;
+  private readonly offlineSaves: Promise<void>[] = [];
+  private readonly onBrowserOnline = (): void => this.setBrowserOnline(true);
+  private readonly onBrowserOffline = (): void => this.setBrowserOnline(false);
   /** Optional live view of the detectors, for the monitor panel on the drive screen. */
   private feed: MonitorFeed | null = null;
   /** Alerts flagged while their event was still open and not yet stored. */
@@ -143,6 +150,13 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
     this.startedPerf = performance.now();
     this.startedAtIso = new Date().toISOString();
     this.running = true;
+    this.tracker = new ConnectivityTracker({
+      online: navigator.onLine,
+      startMs: this.startedPerf,
+      onPeriod: (period) => this.recordOffline(period),
+    });
+    window.addEventListener('online', this.onBrowserOnline);
+    window.addEventListener('offline', this.onBrowserOffline);
 
     await this.saveProvisional();
     this.wakeLock.request().catch(() => undefined);
@@ -264,6 +278,8 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
     // Marks the driver as no longer live. The attempt runs on its own and never holds up ending the trip.
     void this.publisher?.stop();
     this.publisher = null;
+    window.removeEventListener('online', this.onBrowserOnline);
+    window.removeEventListener('offline', this.onBrowserOffline);
     this.motion?.stop();
     this.battery.stop();
     for (const unsubscribe of this.unsubscribers.splice(0)) unsubscribe();
@@ -272,6 +288,8 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
     this.hudTimer = null;
     this.heartbeatTimer = null;
 
+    this.tracker?.finish(endPerf);
+    await Promise.all(this.offlineSaves.splice(0));
     for (const event of this.engine.finish(endPerf)) await this.persist(event);
     if (this.cameraLostEvent) {
       await this.persist({ ...this.cameraLostEvent, durationMs: Math.max(0, endPerf - (this.cameraLostAt ?? endPerf)) });
@@ -389,6 +407,26 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
     this.publish();
   }
 
+  private setBrowserOnline(online: boolean): void {
+    this.tracker?.setBrowserOnline(online, performance.now());
+    this.publish();
+  }
+
+  /** Writes a finished offline stretch as an informational event. It reaches the server with the next sync. */
+  private recordOffline(period: OfflinePeriod): void {
+    const epochStart = Date.parse(this.startedAtIso) + (period.startMs - this.startedPerf);
+    const event: DetectionEvent = {
+      id: crypto.randomUUID(),
+      tripId: this.tripId,
+      type: 'OFFLINE',
+      level: 0,
+      startedAt: new Date(epochStart).toISOString(),
+      durationMs: Math.round(period.durationMs),
+      metrics: { reason: period.reason },
+    };
+    this.offlineSaves.push(this.persist(event));
+  }
+
   private startLivePublishing(): void {
     const live = this.deps.live;
     if (!live) return;
@@ -399,6 +437,10 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
       readings: () => this.liveReadings(),
       state: () => this.liveState(),
       isOnline: () => navigator.onLine,
+      onResult: (ok) => {
+        this.tracker?.reportPush(ok, performance.now());
+        this.publish();
+      },
     });
     this.publisher.start();
   }
@@ -448,7 +490,9 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
       events: await listEventsForTrip(this.tripId),
     });
     const mode = this.currentMountMode();
-    return mode === 'off' ? record : { ...record, mountDetection: mode };
+    const withMount = mode === 'off' ? record : { ...record, mountDetection: mode };
+    const net = this.tracker?.summary(performance.now());
+    return net ? { ...withMount, ...net } : withMount;
   }
 
   /** Writes the in-progress trip so an interrupted session still leaves a record. */
@@ -472,6 +516,7 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
       camera: this.deps.runtime.camera.state,
       reducedQuality: this.quality.profile.label === 'reduced',
       resume: this.resume,
+      offline: this.tracker?.offline ?? false,
     };
     this.lastHud = hud;
     this.emit('hud', hud);

@@ -59,6 +59,12 @@ export interface TripRecord {
    * Absent for webcams, where it does not apply. Kept on this device only.
    */
   mountDetection?: 'active' | 'unavailable';
+  /** Time without an internet connection during the trip, in stretches of at least 10 s. Absent on older trips. */
+  offlineMs?: number;
+  /** Number of those stretches. */
+  offlinePeriods?: number;
+  /** The trip began without a connection. */
+  startedOffline?: boolean;
 }
 
 export type OutboxKind = 'trip' | 'event' | 'feedback';

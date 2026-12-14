@@ -17,6 +17,9 @@ export interface TripRow {
   fatigue_score_max: number;
   fatigue_score_avg: number;
   alert_count: number;
+  offline_ms: number;
+  offline_periods: number;
+  started_offline: boolean;
 }
 
 export interface EventRow {
@@ -50,6 +53,9 @@ export function toTripRow(trip: TripRecord, context: SyncContext): TripRow {
     fatigue_score_max: clampScore(trip.fatigueMax),
     fatigue_score_avg: clampScore(trip.fatigueAvg),
     alert_count: Math.max(0, Math.round(trip.alertCount)),
+    offline_ms: Math.max(0, Math.round(trip.offlineMs ?? 0)),
+    offline_periods: Math.max(0, Math.round(trip.offlinePeriods ?? 0)),
+    started_offline: trip.startedOffline ?? false,
   };
 }
 

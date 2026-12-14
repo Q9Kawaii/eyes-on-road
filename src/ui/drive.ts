@@ -280,7 +280,8 @@ export const driveScreen: ScreenFactory = (ctx) => {
     const { online, pendingSync, account } = ctx.store.state;
     if (hud.wakeLock === 'held') items.push(['Screen awake', 'ok']);
     else items.push([hud.wakeLock === 'unsupported' ? 'Screen may turn off' : 'Screen lock lost', 'warn']);
-    if (!online) items.push(['Offline', 'warn']);
+    if (hud.offline) items.push(['Offline: live view unavailable', 'warn']);
+    else if (!online) items.push(['Offline', 'warn']);
     if (account.signedIn && pendingSync > 0) items.push([`${pendingSync} waiting to sync`, 'warn']);
     if (hud.reducedQuality) items.push(['Reduced quality', 'warn']);
     if (hud.camera === 'reconnecting' || hud.camera === 'failed') items.push(['Camera reconnecting', 'bad']);
