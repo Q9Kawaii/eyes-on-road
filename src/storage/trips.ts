@@ -1,0 +1,50 @@
+import type { DetectionEvent } from '../detection/types';
+import { getDb, type TripRecord } from './db';
+
+export async function saveTrip(trip: TripRecord): Promise<void> {
+  await (await getDb()).put('trips', trip);
+}
+
+export async function getTrip(id: string): Promise<TripRecord | undefined> {
+  return (await getDb()).get('trips', id);
+}
+
+/** Newest trips first. */
+export async function listTrips(limit = 100): Promise<TripRecord[]> {
+  const db = await getDb();
+  const out: TripRecord[] = [];
+  let cursor = await db.transaction('trips').store.index('by-startedAt').openCursor(null, 'prev');
+  while (cursor && out.length < limit) {
+    out.push(cursor.value);
+    cursor = await cursor.continue();
+  }
+  return out;
+}
+
+export async function saveEvent(event: DetectionEvent): Promise<void> {
+  await (await getDb()).put('events', event);
+}
+
+export async function getEvent(id: string): Promise<DetectionEvent | undefined> {
+  return (await getDb()).get('events', id);
+}
+
+/** Events of one trip in chronological order. */
+export async function listEventsForTrip(tripId: string): Promise<DetectionEvent[]> {
+  const events = await (await getDb()).getAllFromIndex('events', 'by-tripId', tripId);
+  return events.sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+}
+
+export function countByType(events: readonly DetectionEvent[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const event of events) {
+    if (event.level === 0) continue;
+    counts[event.type] = (counts[event.type] ?? 0) + 1;
+  }
+  return counts;
+}
+
+/** Trips that never received an end time, for example after the app was killed. */
+export async function listOpenTrips(): Promise<TripRecord[]> {
+  return (await (await getDb()).getAll('trips')).filter((trip) => trip.endedAt === null);
+}
