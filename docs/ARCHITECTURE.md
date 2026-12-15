@@ -26,7 +26,7 @@ The engine is a pure state machine: it receives per-frame metrics with a timesta
 | --- | --- |
 | EYES_CLOSED | The eyes-closed decision (see below) holds for 1.8 s |
 | MICROSLEEP | The eyes-closed decision holds continuously for 2.5 s |
-| FATIGUE | PERCLOS over 60 s at 0.20 (level 1) or 0.30 (level 2) once 60 s of data exists, or three yawns in ten minutes |
+| FATIGUE | PERCLOS over 60 s at 0.20 (level 1) or 0.30 (level 2) once 60 s of data exists, or three yawns in ten minutes. While trip fatigue is at least 50, level 1 starts at PERCLOS 0.15 (released at 0.12) and two fresh yawns suffice. Level 2 does not change |
 | YAWN | Mouth opening above 0.6 for 1.5 s |
 | HEAD_NOD | Head dropped 20 degrees below the baseline pitch for 1.5 s with the eyes closing or blinking (blink score 0.4 or more) for at least 0.4 s of it, or two quick drops and recoveries within 8 s |
 | LOOK_AWAY | Yaw beyond 35 degrees or gaze off road for 3.5 s (level 1) or 6 s (level 2) |
@@ -39,6 +39,18 @@ The engine is a pure state machine: it receives per-frame metrics with a timesta
 | OFFLINE | No connection for at least 10 s during a trip (level 0, not from frames; see below) |
 
 Low sensitivity multiplies durations by 1.4 and high by 0.7. A blink shorter than 400 ms is not an event. A fatigue score from 0 to 100 combines PERCLOS, yawn rate, event counts and blink rate deviation.
+
+### Trip fatigue and the minute history
+
+The score above sees only the last minute of PERCLOS and ten minutes of yawns and events, so a driver who yawned four times and then stopped would soon look fresh although still tired. Two additions keep the past in view. Yawns that raised a FATIGUE alert stay in the score for their ten minutes (the engine tracks separately which yawns already raised an alert, so the same ones never raise it twice).
+
+Trip fatigue (`src/detection/tripFatigue.ts`, pure, owned by the engine) accumulates evidence that decays with a 30 minute half-life: `score = 100 * (1 - exp(-evidence / 60))`. Each event adds evidence once: YAWN 8, EYES_CLOSED 15, MICROSLEEP 30, HEAD_NOD 12. A closure that escalates from EYES_CLOSED to MICROSLEEP counts as 30, not 45, and FATIGUE adds nothing because its causes are counted already. After the PERCLOS warm-up, PERCLOS above 0.12 adds up to 6 points a minute, linearly, reaching 6 at 0.30. Decay follows elapsed time, gaps in samples included, but a gap never adds PERCLOS evidence. A false alarm flagged by the driver removes what remains of that event's contribution, also while the event is still open. These weights and thresholds are starting values that have not been validated against real drives; they are constants in one file so they can be tuned.
+
+Carry-over: at the end of a trip and at every heartbeat (so a crash is covered) the app stores the driver id, the evidence and the time on the device. A trip of the same driver starts from that evidence, decayed for the time off with a 15 minute half-life, because rest counts faster than driving. Another driver, a future timestamp or malformed data gives zero, and recalibrating during a trip does not reset anything.
+
+`MinuteAggregator` (`src/detection/minuteAggregator.ts`, pure) turns the frame readings into one record per whole minute of the trip, matching `public.trip_minutes`: the time weighted mean fatigue score, trip fatigue at the end of the minute, PERCLOS over the valid face frames, the blink rate (null while there is too little data), yawns, drowsiness events started in the minute (EYES_CLOSED, MICROSLEEP, HEAD_NOD, FATIGUE) and the share of the minute with a visible face. A minute without samples gets no row, and a final partial minute is kept only with at least 20 s of samples. Minute numbers count from the trip start and stop at 2880.
+
+`compareFatigue` (`src/shared/fatigueTrend.ts`, shared by both apps) compares the latest 10 minutes with the first 10 and with the 10 ending 30 minutes before the latest, gives a trend (rising, steady, falling, unknown) and a sentence. Minutes with little of the face visible count as thin data, not as calm, and a calm driver whose trip fatigue is still elevated is told "Calm now, but showed signs of fatigue 20 min ago", never that they are fresh or recovered.
 
 ### Eyes closed
 
@@ -63,7 +75,7 @@ Limitation: when the calibrated road view is near the camera axis, the phone is 
 
 ### Live status
 
-While a trip runs, and in the live monitor for a signed-in driver, `LivePublisher` (`src/app/livePublisher.ts`) upserts one row in `public.live_status` every 2 s: the driver and company, the trip, a state (`driving`, `calibrating`, `paused`, `ended`), the start time, `updated_at` and a `readings` object built by the pure `buildLiveSnapshot` (`src/app/liveSnapshot.ts`). The readings hold the readouts the live monitor shows (fatigue score, open alerts, eyes and EAR, blink rate, PERCLOS, yaw and pitch from the baseline, gaze, looking at phone, phone seen, face, stand, light, frames per second, battery, the last five events) and stay under 2 KB. A write never blocks detection: a slow write makes the next tick skip, and a failed write is dropped. On the end of a trip the state becomes `ended`.
+While a trip runs, and in the live monitor for a signed-in driver, `LivePublisher` (`src/app/livePublisher.ts`) upserts one row in `public.live_status` every 2 s: the driver and company, the trip, a state (`driving`, `calibrating`, `paused`, `ended`), the start time, `updated_at` and a `readings` object built by the pure `buildLiveSnapshot` (`src/app/liveSnapshot.ts`). The readings hold the readouts the live monitor shows (fatigue score, trip fatigue, a trend and a short sentence, open alerts, eyes and EAR, blink rate, PERCLOS, yaw and pitch from the baseline, gaze, looking at phone, phone seen, face, stand, light, frames per second, battery, the last five events) and stay under 2 KB. A write never blocks detection: a slow write makes the next tick skip, and a failed write is dropped. On the end of a trip the state becomes `ended`.
 
 The dashboard Live tab reads the rows of the company with the signed-in user's session. `LiveFeed` combines a Supabase Realtime channel (`postgres_changes` on `live_status`, filtered by company) with a poll every 5 s, never lets an older row replace a newer one, and re-checks staleness every second: a row not updated for 15 s is not live. The channel is removed when the view is left.
 
@@ -89,19 +101,20 @@ The dashboard Live tab reads the rows of the company with the signed-in user's s
 
 ### Storage and synchronisation
 
-IndexedDB (via `idb`) holds settings, the baseline, trips, events and an outbox. Trips and events are written locally first. The outbox sends rows to Supabase with client-generated identifiers, so each send is idempotent. Rules:
+IndexedDB (via `idb`, database version 2) holds settings, the baseline, trips, events, the minute history and an outbox. Trips, events and minutes are written locally first. Version 2 added the `minutes` store; the upgrade creates stores by `oldVersion` and keeps every earlier record, and a tab that blocks the upgrade is reported to the driver. The outbox sends rows to Supabase with client-generated identifiers, so each send is idempotent. Rules:
 
-- A trip is sent before its events. A false alarm update is sent after its event.
+- A trip is sent before its events and its minutes. A false alarm update is sent after its event.
+- Minutes form one item per trip (`minutes:<tripId>`). Each send reads the minutes not yet sent, inserts them in batches with an upsert that ignores duplicates (the table has no update privilege) and marks them sent, so a repeat is safe, nothing is sent twice and a minute added during a send goes out with the next one. Minutes carry the driver who drove them and are never sent under another account's session.
 - Failures retry with exponential backoff and jitter. A duplicate key counts as success. Malformed rows are discarded.
 - The queue is cleared when a different account signs in or the driver signs out.
 
 ### Backend
 
-Supabase provides authentication, Postgres and row level security. Tables: `companies`, `profiles`, `trips`, `events`. Remote procedures `create_company`, `join_company` and `set_member_role` change membership. See `supabase/migrations`.
+Supabase provides authentication, Postgres and row level security. Tables: `companies`, `profiles`, `trips`, `events`, `trip_minutes` (one summary row per minute of a trip). Remote procedures `create_company`, `join_company` and `set_member_role` change membership. See `supabase/migrations`.
 
 ### Dashboard
 
-The dashboard is hash-routed vanilla TypeScript. Data access goes through `FleetApi`, which issues paginated, capped queries using the signed-in user's session; row level security decides what returns. `FleetData` caches range queries for a minute. Metrics are pure functions in `dashboard/src/analytics`. Charts are hand-built SVG with titles, descriptions and hidden data tables. Dynamic text reaches the DOM only through `textContent` and text nodes.
+The dashboard is hash-routed vanilla TypeScript. Data access goes through `FleetApi`, which issues paginated, capped queries using the signed-in user's session; row level security decides what returns. `FleetData` caches range queries for a minute. Metrics are pure functions in `dashboard/src/analytics`. Charts are hand-built SVG with titles, descriptions and hidden data tables, wrapped in a visually hidden element so they cannot stretch the page. Dynamic text reaches the DOM only through `textContent` and text nodes.
 
 ### Service worker
 

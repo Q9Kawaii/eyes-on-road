@@ -12,6 +12,8 @@
 | Service role key | Exposure in the browser | The key exists only inside the edge function environment |
 | The page | Script injection | Strict Content Security Policy, text-only DOM construction |
 | Live feed | Another company or driver reads live readouts, or forges them | `live_status` row level security, see below. No video or images are part of the row |
+| Driver PINs | Staff or an attacker reads PINs | Stored encrypted, key in Supabase Vault, readable only through the `manage-users` function with a per-driver permission check, every reveal recorded, see below |
+| Minute history | Another company or driver reads it, or forges it | `trip_minutes` row level security, see below. Numbers only |
 | Alerts | A driver silences monitoring | Page-hidden and camera-loss events are recorded and synchronised |
 
 Out of scope: a driver who deliberately blocks the lens, covers the face or powers the device off cannot be fully prevented in software. The system records and reports such events where it can.
@@ -32,6 +34,8 @@ All tables have row level security enabled.
 
 - `live_status` holds one row per driver with the latest readouts while a trip or the live monitor runs. A driver inserts and updates only their own row, for their own company, and only a driver account may write. A driver reads their own row. Employers and managers read the rows of their company, and the platform owner reads all. There is no delete policy, and anonymous access is revoked. The `readings` column is limited to 8 KB (the app keeps it under 2 KB). The table is in the `supabase_realtime` publication, and Realtime applies the same read policy, so a dashboard user receives only the rows they may select.
 
+- `trip_minutes` holds one summary row per minute of a trip: the mean fatigue score, trip fatigue, PERCLOS, blink rate, counts of yawns and drowsiness events, and the share of the minute with a visible face. Numbers only: no video, images, landmarks or location. A driver and the platform owner read their rows, and employers and managers read the rows of their company, decided by the same helper functions as for trips. A driver inserts rows only for their own trip, their own company and while active. Authenticated users have select and insert privileges only, so rows are written once and cannot be changed or deleted by a user; they go away with their trip. The driver app sends a minute only under the account of the driver who drove it.
+
 The client uses only the public key. No service key is shipped.
 
 ## Account management function
@@ -50,7 +54,8 @@ Creating users needs the service role key, so it lives in the `manage-users` edg
 A driver signs in with a synthetic address built from the Driver ID and the company code, and the PIN is the password. A PIN of 6 to 12 digits is easy to guess compared with a password, so:
 
 - The company code is not public. Brute force is limited by the authentication service's per-address and per-IP rate limits. Keep those at their defaults or stricter.
-- PINs are shown once, never stored by the dashboard, and reset by an employer or manager. Prefer long PINs and avoid sequences.
+- PINs are never stored by the dashboard and are reset by an employer or manager. Prefer long PINs and avoid sequences.
+- So that staff can look a PIN up again instead of resetting it, the `manage-users` function stores each PIN encrypted (`pgp_sym_encrypt`) in `driver_pins`, with a key held in Supabase Vault (migration 010). Signed-in users have no privileges on `driver_pins` or the key; only the function, using the service role, stores and reveals. The `reveal_driver_pin` action works only for a driver account, and only for the platform owner or an employer or manager of that driver's company. Every reveal writes a row to `driver_pin_reveals` (driver, who looked, when), which also has no user access. A reset replaces the stored PIN and signs the driver out everywhere. A PIN set before this feature exists only as a password hash and cannot be shown until it is reset. Anyone who can use the function's service role or read the Vault key can decrypt stored PINs, so treat those credentials accordingly.
 - Deactivate a driver who leaves or loses a device. A driver account can see only its own data.
 - Google and email-link sign in are for staff. Driver sign-in addresses never receive mail.
 
@@ -72,6 +77,8 @@ Synchronised data: trip start and end, source (phone or webcam), device label, f
 
 The live view sends only readouts: numbers and short labels such as the fatigue score, whether the eyes are closed, the head angle against the baseline, open alert types, the last five events, the battery level and the frame rate. No image, video or landmark ever leaves the phone for it. A row exists only while a trip or the live monitor runs, and is marked ended afterwards. Connectivity logging adds offline durations and a reason to the trip and its events, and nothing about where the phone was.
 
+The minute history adds, per minute of a trip, numbers derived from the readouts above (fatigue score, trip fatigue, PERCLOS, blink rate, yawn and drowsiness event counts, share of the minute with a face visible). It is read by the same people who read the trip: the driver, employers and managers of the company, and the platform owner. Trip fatigue is also kept on the driver's own device between trips (driver id, a number and a time) so a stopped and restarted trip continues from it; it is removed by Delete everything in Settings, and never carries over to another driver. The fatigue weights behind these numbers are unvalidated starting values, so the figures are an indication, not evidence, and should not be used alone for decisions about a person.
+
 Location is not collected. The dashboard shows no distance or route.
 
 ## Driver sign-in
@@ -80,7 +87,7 @@ The driver app requires a driver sign-in (company code, Driver ID and PIN) befor
 
 ## Consent
 
-The driver sees a consent screen before the camera starts. It explains what is measured, where data goes and the safety limits. Consent is stored with a timestamp and version and is requested again when the version changes. Settings lets the driver export and delete local data. Employers using the system should also meet their own legal obligations on workplace monitoring, notice and retention.
+The driver sees a consent screen before the camera starts. It explains what is measured, where data goes and the safety limits. Consent is stored with a timestamp and version and is requested again when the version changes. Settings lets the driver export and delete local data, including the minute history. Employers using the system should also meet their own legal obligations on workplace monitoring, notice and retention.
 
 ## Reporting a vulnerability
 

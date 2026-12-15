@@ -34,6 +34,7 @@ The dashboard offers email and password, Continue with Google, and "Email me a s
 On Driver accounts, employers and managers add a driver with a Driver ID (2 to 32 letters, digits or hyphens, unique in the company), a full name and a PIN of 6 to 12 digits. Generate creates a random PIN. After creation the company code, Driver ID and PIN are shown once with copy buttons. Give them to the driver in person.
 
 - Reset PIN generates a new PIN and shows it once. The old PIN stops working.
+- On a driver's page, Sign-in details shows the company code, the Driver ID and a Show PIN button. PINs are kept encrypted with a key in Supabase Vault (migration 010) and can be read only through the `manage-users` function, by employers and managers allowed to manage that driver and by the platform owner. Every time a PIN is shown, it is recorded with the name of the person who looked and the time. A PIN set before PINs were kept cannot be shown; reset it once and it will be available.
 - Deactivate stops the driver from signing in. Reactivate restores access. Data stays.
 - The table shows Driver ID, name, status and the last trip within 90 days.
 
@@ -62,17 +63,25 @@ The platform owner account never belongs to a company. Adding the owner's email,
 - Overview: key figures for 7, 30 or 90 days, a fleet trend and the alert type breakdown.
 - Drivers: sortable, searchable table with CSV export.
 - Driver detail: alert settings, figures, trend, trips and recent events for one driver.
-- Trip detail: event timeline on a time axis. Dashed outlines mark alerts that the driver reported as false alarms.
+- Trip detail: fatigue over the trip (see below) and an event timeline on a time axis. Dashed outlines mark alerts that the driver reported as false alarms.
 - Driver accounts: Driver IDs, PINs and status.
 - Team: company code, staff, roles and status.
 
 ## Live tab
 
-Live lists the drivers whose driver app updated its status in the last 15 seconds and is not ended, each with a Live badge, the state (driving, calibrating, paused), the age of the last update, the fatigue score and the open alerts. Recently ended lists sessions that stopped within the last 12 hours, including sessions that lost contact. The platform owner sees the company chosen in the header.
+Live lists the drivers whose driver app updated its status in the last 15 seconds and is not ended, each with a Live badge, the state (driving, calibrating, paused), the age of the last update, the fatigue score, trip fatigue with its trend and a short sentence, and the open alerts. Recently ended lists sessions that stopped within the last 12 hours, including sessions that lost contact. The platform owner sees the company chosen in the header.
 
 Open a driver to see a live detail view with the same cards as the driver app's live monitor (fatigue, eyes, PERCLOS, head pose, looking away, phone use, looking at phone, face, stand, camera quality, phone status), the open alerts and the last five events, updating as the phone reports. When updates stop for more than 15 seconds the page shows an Offline or stale banner, greys the readings and stays on the last values. A small green Live marker also appears next to drivers who are live on the Drivers list and on the driver page.
 
 Data arrives through a Realtime subscription to `live_status`, with a poll every 5 seconds as a fallback; the page says which is in use. It shows readouts only. There is no camera image, no video and no location. A phone without a connection cannot be shown live, see Offline driving.
+
+## Fatigue over a trip
+
+Trip detail shows one point for each minute of the trip. The solid line is the current fatigue score; the dashed line is trip fatigue, which builds over the whole trip and fades with a 30 minute half-life, so it stays high after the current score calms down. Yawns (diamonds) and confirmed drowsiness alerts (triangles) are marked below the lines, and missing minutes, or minutes with too little of the face visible to judge, leave gaps. The two lines differ in dash pattern as well as colour, and a table with the same numbers is available to screen readers.
+
+Under the chart, a table compares the first 10 minutes (Start), the 10 minutes ending 30 minutes before the latest (30 min ago) and the latest 10 (Now, or End of trip for a finished trip) by mean fatigue score, PERCLOS, blink rate and yawns, with a plain sentence such as "Calm now, but showed signs of fatigue 20 min ago". A window that would overlap the latest one, or has fewer than five usable minutes, reads Not enough data. Trips recorded before the minute history existed show "Minute history was not recorded for this trip".
+
+The fatigue weights, thresholds and wording rules behind trip fatigue and the sentence are starting values. They have not been validated against real drives, so treat trip fatigue as an indication for a conversation about rest, not as a measurement, and expect the numbers to change when they are tuned.
 
 ## Offline driving
 
@@ -107,4 +116,4 @@ Rates use at least one hour of driving as the denominator. A driver with no driv
 
 ## Limits
 
-Queries are paginated at 1000 rows and capped at 5000 trips and 20000 events per range. When a cap applies, the dashboard says so. Trip and event lists in detail views are limited as well.
+Queries are paginated at 1000 rows and capped at 5000 trips and 20000 events per range. When a cap applies, the dashboard says so. Trip and event lists in detail views are limited as well. The minute history of one trip is read in pages of 1000 rows up to 2881 rows (48 hours).
