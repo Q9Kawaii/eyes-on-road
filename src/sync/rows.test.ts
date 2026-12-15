@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DetectionEvent } from '../detection/types';
 import type { TripRecord } from '../storage/db';
-import { toEventRow, toTripRow } from './rows';
+import { toEventRow, toMinuteRow, toTripRow } from './rows';
 
 const CONTEXT = { userId: 'driver-1', companyId: 'company-1' };
 
@@ -51,5 +51,21 @@ describe('toEventRow', () => {
       metrics: { reason: 'unreachable' },
     };
     expect(toEventRow(event, CONTEXT)).toMatchObject({ type: 'OFFLINE', level: 0, duration_ms: 42_000, metrics: { reason: 'unreachable' } });
+  });
+});
+
+describe('toMinuteRow', () => {
+  const stored = { tripId: 't1', minute: 3, driverId: 'old', at: '2026-01-01T00:03:00.000Z', fatigue: 40.6, tripFatigue: 55, perclos: 0.2, blinkRate: 14.5, yawns: 2, drowsyEvents: 1, faceShare: 0.9 };
+
+  it('uses the account of the session and keeps the numbers', () => {
+    expect(toMinuteRow(stored, { userId: 'u', companyId: 'c' })).toEqual({
+      trip_id: 't1', minute: 3, company_id: 'c', driver_id: 'u', at: '2026-01-01T00:03:00.000Z',
+      fatigue: 41, trip_fatigue: 55, perclos: 0.2, blink_rate: 14.5, yawns: 2, drowsy_events: 1, face_share: 0.9,
+    });
+  });
+
+  it('clamps values to the table checks and never sends NaN', () => {
+    const row = toMinuteRow({ ...stored, minute: 9999, fatigue: 140, tripFatigue: -3, perclos: 4, blinkRate: 900, yawns: 99999, drowsyEvents: Number.NaN, faceShare: -1 }, { userId: 'u', companyId: 'c' });
+    expect(row).toMatchObject({ minute: 2880, fatigue: 100, trip_fatigue: 0, perclos: 1, blink_rate: 200, yawns: 32767, drowsy_events: 0, face_share: 0 });
   });
 });

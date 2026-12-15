@@ -17,6 +17,11 @@ export function createSupabaseSink(client: SupabaseClient): RemoteSink {
       const { error } = await client.from('events').insert(row);
       return toRemoteError(error);
     },
+    async upsertMinutes(rows) {
+      // Minutes are written once and the table has no update privilege, so rows already there are skipped.
+      const { error } = await client.from('trip_minutes').upsert(rows, { onConflict: 'trip_id,minute', ignoreDuplicates: true });
+      return toRemoteError(error);
+    },
     async markFalseAlarm(eventId) {
       const { data, error } = await client.from('events').update({ false_alarm: true }).eq('id', eventId).select('id');
       if (error) return toRemoteError(error);

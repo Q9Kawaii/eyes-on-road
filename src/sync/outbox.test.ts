@@ -1,19 +1,21 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { DetectionEvent } from '../detection/types';
-import type { OutboxItem, TripRecord } from '../storage/db';
+import type { OutboxItem, StoredMinute, TripRecord } from '../storage/db';
 import {
   backoffDelay,
   BACKOFF_BASE_MS,
   BACKOFF_MAX_MS,
   classify,
   EVENT_NOT_FOUND,
+  MAX_MINUTES_ATTEMPTS,
+  MINUTES_BATCH,
   MAX_FEEDBACK_ATTEMPTS,
   Outbox,
   type OutboxStorage,
   type RemoteError,
   type RemoteSink,
 } from './outbox';
-import type { EventRow, TripRow } from './rows';
+import type { EventRow, MinuteRow, TripRow } from './rows';
 
 const CONTEXT = { userId: 'user-1', companyId: 'company-1' };
 
@@ -40,6 +42,7 @@ class MemoryStorage implements OutboxStorage {
   items = new Map<string, OutboxItem>();
   trips = new Map<string, TripRecord>();
   events = new Map<string, DetectionEvent>();
+  minutes: StoredMinute[] = [];
   async list() {
     return [...this.items.values()].sort((a, b) => a.createdAt - b.createdAt);
   }
@@ -58,6 +61,16 @@ class MemoryStorage implements OutboxStorage {
   async getEvent(id: string) {
     return this.events.get(id);
   }
+  async listUnsentMinutes(tripId: string) {
+    return this.minutes.filter((m) => m.tripId === tripId && !m.sent).sort((a, b) => a.minute - b.minute);
+  }
+  async markMinutesSent(tripId: string, minutes: readonly number[]) {
+    for (const m of this.minutes) if (m.tripId === tripId && minutes.includes(m.minute)) m.sent = true;
+  }
+}
+
+function minuteRecord(tripId: string, minute: number, driverId = CONTEXT.userId): StoredMinute {
+  return { tripId, minute, driverId, at: '2026-01-01T00:00:00.000Z', fatigue: 20, tripFatigue: 30, perclos: 0.1, blinkRate: null, yawns: 0, drowsyEvents: 0, faceShare: 1 };
 }
 
 class FakeSink implements RemoteSink {
@@ -67,6 +80,10 @@ class FakeSink implements RemoteSink {
   eventError: RemoteError | null = null;
   feedbackError: RemoteError | null = null;
   feedbackCalls: string[] = [];
+  minuteCalls: MinuteRow[][] = [];
+  minuteError: RemoteError | null = null;
+  /** Runs while a minutes request is in flight. */
+  onMinutes: (() => Promise<void>) | null = null;
   order: string[] = [];
   async upsertTrip(row: TripRow) {
     this.order.push(`trip:${row.id}`);
@@ -77,6 +94,12 @@ class FakeSink implements RemoteSink {
     this.order.push(`event:${row.id}`);
     this.eventCalls.push(row);
     return this.eventError;
+  }
+  async upsertMinutes(rows: MinuteRow[]) {
+    this.order.push(`minutes:${rows[0]?.trip_id}`);
+    this.minuteCalls.push(rows);
+    await this.onMinutes?.();
+    return this.minuteError;
   }
   async markFalseAlarm(eventId: string) {
     this.order.push(`feedback:${eventId}`);
@@ -338,6 +361,150 @@ describe('Outbox', () => {
       sink.feedbackError = null;
       state.now += BACKOFF_MAX_MS;
       expect(await outbox.flush()).toMatchObject({ sent: 1, pending: 0 });
+    });
+  });
+
+  describe('minutes', () => {
+    it('sends them after the trip row, as one item per trip', async () => {
+      const { storage, sink, outbox, state } = setup({ context: null });
+      storage.trips.set('t1', tripRecord('t1'));
+      storage.minutes.push(minuteRecord('t1', 0), minuteRecord('t1', 1));
+      await outbox.enqueueMinutes('t1');
+      await outbox.enqueueMinutes('t1');
+      state.now += 1;
+      await outbox.enqueueTrip('t1');
+      expect(await outbox.pendingCount()).toBe(2);
+      state.context = CONTEXT;
+      expect(await outbox.flush()).toMatchObject({ sent: 2, pending: 0 });
+      expect(sink.order).toEqual(['trip:t1', 'minutes:t1']);
+      expect(sink.minuteCalls[0]?.map((r) => r.minute)).toEqual([0, 1]);
+      expect(sink.minuteCalls[0]?.[0]).toMatchObject({ driver_id: 'user-1', company_id: 'company-1', trip_id: 't1', trip_fatigue: 30 });
+    });
+
+    it('holds minutes while the trip row is queued', async () => {
+      const { storage, sink, outbox, state } = setup();
+      storage.trips.set('t1', tripRecord('t1'));
+      storage.minutes.push(minuteRecord('t1', 0));
+      sink.tripError = { message: 'Failed to fetch' };
+      await outbox.enqueueTrip('t1');
+      state.now += 1;
+      await outbox.enqueueMinutes('t1');
+      await outbox.flush();
+      expect(sink.minuteCalls).toHaveLength(0);
+    });
+
+    it('works for a trip recorded offline: everything goes out once back online', async () => {
+      const { storage, sink, outbox, state } = setup({ online: false });
+      storage.trips.set('t1', tripRecord('t1', '2026-01-01T01:00:00.000Z'));
+      for (let m = 0; m < 60; m += 1) {
+        storage.minutes.push(minuteRecord('t1', m));
+        await outbox.enqueueMinutes('t1');
+      }
+      state.now += 1;
+      await outbox.enqueueTrip('t1');
+      expect(await outbox.pendingCount()).toBe(2);
+      expect(await outbox.flush()).toMatchObject({ sent: 0, pending: 2 });
+      state.online = true;
+      expect(await outbox.flush()).toMatchObject({ sent: 2, pending: 0 });
+      expect(sink.minuteCalls.flat()).toHaveLength(60);
+    });
+
+    it('does not send the whole history again, only the minutes not sent yet', async () => {
+      const { storage, sink, outbox, state } = setup();
+      storage.trips.set('t1', tripRecord('t1'));
+      storage.minutes.push(minuteRecord('t1', 0), minuteRecord('t1', 1));
+      await outbox.enqueueMinutes('t1');
+      await outbox.flush();
+      storage.minutes.push(minuteRecord('t1', 2));
+      state.now += 1;
+      await outbox.enqueueMinutes('t1');
+      await outbox.flush();
+      expect(sink.minuteCalls.map((rows) => rows.map((r) => r.minute))).toEqual([[0, 1], [2]]);
+      state.now += 1;
+      await outbox.enqueueMinutes('t1');
+      await outbox.flush();
+      expect(sink.minuteCalls).toHaveLength(2);
+    });
+
+    it('is safe to repeat: a failed send is retried with the same rows and a duplicate counts as sent', async () => {
+      const { storage, sink, outbox, state } = setup();
+      storage.trips.set('t1', tripRecord('t1'));
+      storage.minutes.push(minuteRecord('t1', 0));
+      sink.minuteError = { message: 'Failed to fetch' };
+      await outbox.enqueueMinutes('t1');
+      expect(await outbox.flush()).toMatchObject({ failed: 1, pending: 1 });
+      expect(storage.minutes[0]?.sent).toBeUndefined();
+      sink.minuteError = { code: '23505', message: 'duplicate key' };
+      state.now += BACKOFF_MAX_MS;
+      expect(await outbox.flush()).toMatchObject({ sent: 1, pending: 0 });
+      expect(storage.minutes[0]?.sent).toBe(true);
+    });
+
+    it('does not lose a minute added while a send is in flight', async () => {
+      const { storage, sink, outbox, state } = setup();
+      storage.trips.set('t1', tripRecord('t1'));
+      storage.minutes.push(minuteRecord('t1', 0));
+      await outbox.enqueueMinutes('t1');
+      sink.onMinutes = async () => {
+        sink.onMinutes = null;
+        storage.minutes.push(minuteRecord('t1', 1));
+        state.now += 1;
+        await outbox.enqueueMinutes('t1');
+      };
+      await outbox.flush();
+      expect(await outbox.pendingCount()).toBe(1);
+      await outbox.flush();
+      expect(sink.minuteCalls.map((rows) => rows.map((r) => r.minute))).toEqual([[0], [1]]);
+      expect(await outbox.pendingCount()).toBe(0);
+    });
+
+    it('sends in batches', async () => {
+      const { storage, sink, outbox } = setup();
+      storage.trips.set('t1', tripRecord('t1'));
+      for (let m = 0; m < MINUTES_BATCH + 20; m += 1) storage.minutes.push(minuteRecord('t1', m));
+      await outbox.enqueueMinutes('t1');
+      await outbox.flush();
+      expect(sink.minuteCalls.map((rows) => rows.length)).toEqual([MINUTES_BATCH, 20]);
+    });
+
+    it('never sends the minutes of one driver under another driver session', async () => {
+      const { storage, sink, outbox } = setup();
+      storage.trips.set('t1', tripRecord('t1'));
+      storage.minutes.push(minuteRecord('t1', 0, 'someone-else'), minuteRecord('t1', 1));
+      await outbox.enqueueMinutes('t1');
+      await outbox.flush();
+      expect(sink.minuteCalls.flat().map((r) => [r.minute, r.driver_id])).toEqual([[1, 'user-1']]);
+      expect(storage.minutes[0]?.sent).toBeUndefined();
+    });
+
+    it('is cleared with the rest of the queue', async () => {
+      const { storage, outbox } = setup();
+      storage.minutes.push(minuteRecord('t1', 0));
+      await outbox.enqueueMinutes('t1');
+      await outbox.clear();
+      expect(await outbox.pendingCount()).toBe(0);
+    });
+
+    it('gives up a batch the server will never accept, and keeps going', async () => {
+      const { storage, sink, outbox } = setup();
+      storage.trips.set('t1', tripRecord('t1'));
+      storage.minutes.push(minuteRecord('t1', 0));
+      sink.minuteError = { code: '23514', message: 'check violation' };
+      await outbox.enqueueMinutes('t1');
+      expect(await outbox.flush()).toMatchObject({ pending: 0 });
+      expect(storage.minutes[0]?.sent).toBe(true);
+    });
+
+    it('stops retrying when the trip row never reaches the server', async () => {
+      const { storage, sink, outbox, state } = setup();
+      storage.minutes.push(minuteRecord('t1', 0));
+      sink.minuteError = { code: '23503', message: 'foreign key' };
+      await outbox.enqueueMinutes('t1');
+      for (let i = 0; i < MAX_MINUTES_ATTEMPTS; i += 1) {
+        await outbox.flush();
+        state.now += BACKOFF_MAX_MS;
+      }
+      expect(await outbox.pendingCount()).toBe(0);
     });
   });
 

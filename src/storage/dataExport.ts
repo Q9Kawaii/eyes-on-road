@@ -6,6 +6,8 @@ export interface ExportBundle {
   settings: unknown;
   trips: unknown[];
   events: unknown[];
+  /** One summary row per minute of each trip. */
+  minutes: unknown[];
 }
 
 /** Everything held locally, for the driver's own records. */
@@ -17,6 +19,7 @@ export async function exportLocalData(now: Date = new Date()): Promise<ExportBun
     settings: (await db.get('settings', 'app')) ?? null,
     trips: await db.getAll('trips'),
     events: await db.getAll('events'),
+    minutes: await db.getAll('minutes'),
   };
 }
 
@@ -38,7 +41,7 @@ export async function downloadLocalData(): Promise<void> {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/** Removes every local record, including consent and the outbox. */
+/** Removes every local record, including consent, the minute history, the carried trip fatigue and the outbox. */
 export async function deleteAllLocalData(): Promise<void> {
   await closeDb();
   await new Promise<void>((resolve, reject) => {

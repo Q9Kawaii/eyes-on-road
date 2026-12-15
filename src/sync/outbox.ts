@@ -1,6 +1,6 @@
 import type { DetectionEvent } from '../detection/types';
-import type { OutboxItem, TripRecord } from '../storage/db';
-import { toEventRow, toTripRow, type EventRow, type SyncContext, type TripRow } from './rows';
+import type { OutboxItem, StoredMinute, TripRecord } from '../storage/db';
+import { toEventRow, toMinuteRow, toTripRow, type EventRow, type MinuteRow, type SyncContext, type TripRow } from './rows';
 
 export interface RemoteError {
   /** Postgres or PostgREST error code when the server answered. Absent for network failures. */
@@ -11,6 +11,8 @@ export interface RemoteError {
 export interface RemoteSink {
   upsertTrip(row: TripRow): Promise<RemoteError | null>;
   insertEvent(row: EventRow): Promise<RemoteError | null>;
+  /** Inserts minute rows, skipping any that already exist (there is no update privilege on the table). */
+  upsertMinutes(rows: MinuteRow[]): Promise<RemoteError | null>;
   /** Runs: update events set false_alarm = true where id = eventId. */
   markFalseAlarm(eventId: string): Promise<RemoteError | null>;
 }
@@ -22,6 +24,9 @@ export interface OutboxStorage {
   remove(key: string): Promise<void>;
   getTrip(id: string): Promise<TripRecord | undefined>;
   getEvent(id: string): Promise<DetectionEvent | undefined>;
+  /** Minutes of a trip the server does not have yet. */
+  listUnsentMinutes(tripId: string): Promise<StoredMinute[]>;
+  markMinutesSent(tripId: string, minutes: readonly number[]): Promise<void>;
 }
 
 export interface OutboxOptions {
@@ -56,6 +61,13 @@ export const EVENT_NOT_FOUND = 'EVENT_NOT_FOUND';
 /** A feedback update that still finds no event after this many tries is discarded. */
 export const MAX_FEEDBACK_ATTEMPTS = 8;
 
+/** Minute rows sent in one request. */
+export const MINUTES_BATCH = 500;
+/** Minutes whose trip row the server keeps refusing are given up after this many tries. */
+export const MAX_MINUTES_ATTEMPTS = 8;
+/** Postgres foreign key violation: the trip row is not on the server. */
+export const FOREIGN_KEY = '23503';
+
 export type Outcome = 'success' | 'retry' | 'drop';
 
 /** Check violations and malformed values will never succeed, so they are discarded. */
@@ -75,8 +87,8 @@ export function backoffDelay(attempts: number, random: number): number {
 }
 
 /**
- * Durable queue of trip upserts and event inserts. Rows carry client generated
- * ids so every send is idempotent. A trip is always sent before its events.
+ * Durable queue of trip upserts, event inserts and minute history. Rows carry client generated
+ * ids so every send is idempotent. A trip is always sent before its events and minutes.
  */
 export class Outbox {
   private readonly now: () => number;
@@ -100,6 +112,14 @@ export class Outbox {
   /** Queues the update that flags an already stored event as a false alarm. */
   async enqueueFalseAlarm(eventId: string, tripId: string): Promise<void> {
     await this.enqueue({ key: `feedback:${eventId}`, kind: 'feedback', recordId: eventId, tripId });
+  }
+
+  /**
+   * Queues the minute history of a trip: one item per trip. The unsent minutes are read when it runs, so a
+   * minute added while a send is in flight goes out with the next one.
+   */
+  async enqueueMinutes(tripId: string): Promise<void> {
+    await this.enqueue({ key: `minutes:${tripId}`, kind: 'minutes', recordId: tripId, tripId });
   }
 
   async pendingCount(): Promise<number> {
@@ -157,13 +177,17 @@ export class Outbox {
     for (const item of ordered) {
       if (item.nextAttemptAt > this.now()) continue;
       // Events wait until their trip row is on the server.
-      if (item.kind === 'event' && tripsQueued.has(item.tripId)) continue;
+      if ((item.kind === 'event' || item.kind === 'minutes') && tripsQueued.has(item.tripId)) continue;
       // A false alarm update needs its event row on the server first.
       if (item.kind === 'feedback' && (eventsQueued.has(item.recordId) || tripsQueued.has(item.tripId))) continue;
 
       const error = await this.send(item, context);
       const outcome = classify(error);
       if (outcome === 'retry' && item.kind === 'feedback' && error?.code === EVENT_NOT_FOUND && item.attempts + 1 >= MAX_FEEDBACK_ATTEMPTS) {
+        await this.removeIfUnchanged(item);
+        continue;
+      }
+      if (outcome === 'retry' && item.kind === 'minutes' && error?.code === FOREIGN_KEY && item.attempts + 1 >= MAX_MINUTES_ATTEMPTS) {
         await this.removeIfUnchanged(item);
         continue;
       }
@@ -189,6 +213,7 @@ export class Outbox {
         const trip = await storage.getTrip(item.recordId);
         return trip ? await sink.upsertTrip(toTripRow(trip, context)) : null;
       }
+      if (item.kind === 'minutes') return await this.sendMinutes(item.tripId, context);
       const event = await storage.getEvent(item.recordId);
       if (!event) return null;
       if (item.kind === 'feedback') return event.falseAlarm ? await sink.markFalseAlarm(event.id) : null;
@@ -196,6 +221,24 @@ export class Outbox {
     } catch (error) {
       return { message: error instanceof Error ? error.message : 'Network error' };
     }
+  }
+
+  /**
+   * Sends the minutes of a trip that are not sent yet, in batches, and marks each batch once the server has it.
+   * Only minutes recorded under the signed in driver are sent: a minute is never sent under another account.
+   */
+  private async sendMinutes(tripId: string, context: SyncContext): Promise<RemoteError | null> {
+    const { storage, sink } = this.options;
+    const mine = (await storage.listUnsentMinutes(tripId)).filter((minute) => minute.driverId === context.userId);
+    for (let start = 0; start < mine.length; start += MINUTES_BATCH) {
+      const batch = mine.slice(start, start + MINUTES_BATCH);
+      const error = await sink.upsertMinutes(batch.map((minute) => toMinuteRow(minute, context)));
+      const outcome = classify(error);
+      // A batch the server will never accept is given up, so it cannot hold back the minutes after it.
+      if (outcome === 'retry') return error;
+      await storage.markMinutesSent(tripId, batch.map((minute) => minute.minute));
+    }
+    return null;
   }
 
   private async schedule(item: OutboxItem): Promise<void> {
@@ -231,7 +274,7 @@ export class Outbox {
   }
 }
 
-const RANKS: Record<OutboxItem['kind'], number> = { trip: 0, event: 1, feedback: 2 };
+const RANKS: Record<OutboxItem['kind'], number> = { trip: 0, event: 1, feedback: 2, minutes: 3 };
 
 function rank(item: OutboxItem): number {
   return RANKS[item.kind];

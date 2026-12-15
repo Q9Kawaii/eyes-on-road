@@ -1,5 +1,6 @@
 import type { OutboxStorage } from '../sync/outbox';
 import { getDb } from './db';
+import { listUnsentMinutes, markMinutesSent } from './minutes';
 
 /** IndexedDB backed storage for the sync outbox. */
 export function createOutboxStorage(): OutboxStorage {
@@ -22,5 +23,7 @@ export function createOutboxStorage(): OutboxStorage {
     async getEvent(id) {
       return (await getDb()).get('events', id);
     },
+    listUnsentMinutes,
+    markMinutesSent,
   };
 }

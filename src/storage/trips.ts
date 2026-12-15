@@ -79,3 +79,14 @@ export async function closeOpenTrips(exceptId?: string): Promise<TripRecord[]> {
   }
   return closed;
 }
+
+/** Removes a trip with its events, its minute history and anything still queued for it. */
+export async function deleteTrip(id: string): Promise<void> {
+  const db = await getDb();
+  const tx = db.transaction(['trips', 'events', 'minutes', 'outbox'], 'readwrite');
+  await tx.objectStore('trips').delete(id);
+  for (const key of await tx.objectStore('events').index('by-tripId').getAllKeys(id)) await tx.objectStore('events').delete(key);
+  for (const key of await tx.objectStore('minutes').index('by-tripId').getAllKeys(id)) await tx.objectStore('minutes').delete(key);
+  for (const item of await tx.objectStore('outbox').getAll()) if (item.tripId === id) await tx.objectStore('outbox').delete(item.key);
+  await tx.done;
+}

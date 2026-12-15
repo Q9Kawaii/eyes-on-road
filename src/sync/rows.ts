@@ -1,5 +1,5 @@
 import type { DetectionEvent } from '../detection/types';
-import type { TripRecord } from '../storage/db';
+import type { StoredMinute, TripRecord } from '../storage/db';
 
 export interface SyncContext {
   userId: string;
@@ -32,6 +32,22 @@ export interface EventRow {
   started_at: string;
   duration_ms: number;
   metrics: Record<string, number | string>;
+}
+
+/** Row of public.trip_minutes. */
+export interface MinuteRow {
+  trip_id: string;
+  minute: number;
+  company_id: string;
+  driver_id: string;
+  at: string;
+  fatigue: number;
+  trip_fatigue: number;
+  perclos: number | null;
+  blink_rate: number | null;
+  yawns: number;
+  drowsy_events: number;
+  face_share: number;
 }
 
 const MAX_DEVICE_LENGTH = 200;
@@ -70,5 +86,27 @@ export function toEventRow(event: DetectionEvent, context: SyncContext): EventRo
     started_at: event.startedAt,
     duration_ms: Math.max(0, Math.round(event.durationMs)),
     metrics: event.metrics,
+  };
+}
+
+function bounded(value: number, min: number, max: number): number {
+  return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : min;
+}
+
+/** Values are clamped to the checks of the table, so a row is never refused for its numbers. Numbers only. */
+export function toMinuteRow(minute: StoredMinute, context: SyncContext): MinuteRow {
+  return {
+    trip_id: minute.tripId,
+    minute: Math.round(bounded(minute.minute, 0, 2880)),
+    company_id: context.companyId,
+    driver_id: context.userId,
+    at: minute.at,
+    fatigue: Math.round(bounded(minute.fatigue, 0, 100)),
+    trip_fatigue: Math.round(bounded(minute.tripFatigue, 0, 100)),
+    perclos: minute.perclos === null ? null : bounded(minute.perclos, 0, 1),
+    blink_rate: minute.blinkRate === null ? null : bounded(minute.blinkRate, 0, 200),
+    yawns: Math.round(bounded(minute.yawns, 0, 32767)),
+    drowsy_events: Math.round(bounded(minute.drowsyEvents, 0, 32767)),
+    face_share: bounded(minute.faceShare, 0, 1),
   };
 }

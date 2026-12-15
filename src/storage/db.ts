@@ -2,7 +2,8 @@ import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { Baseline, DetectionEvent, Sensitivity } from '../detection/types';
 
 export const DB_NAME = 'eyes-on-road';
-export const DB_VERSION = 1;
+/** Version 2 adds the per-minute history of a trip. */
+export const DB_VERSION = 2;
 
 /** Appearance of the drive screen: follow the system, always light, or always dim. */
 export type DriveTheme = 'auto' | 'light' | 'dim';
@@ -67,7 +68,7 @@ export interface TripRecord {
   startedOffline?: boolean;
 }
 
-export type OutboxKind = 'trip' | 'event' | 'feedback';
+export type OutboxKind = 'trip' | 'event' | 'feedback' | 'minutes';
 
 export interface OutboxItem {
   /** Unique per record, for example "trip:<uuid>". Re-enqueueing replaces the item. */
@@ -80,6 +81,26 @@ export interface OutboxItem {
   nextAttemptAt: number;
 }
 
+/** One minute of a trip, as kept on the device. Mirrors the trip_minutes table. */
+export interface StoredMinute {
+  tripId: string;
+  /** Whole minutes since the trip started. */
+  minute: number;
+  /** The driver who drove it. Minutes are sent only under this account. */
+  driverId: string;
+  /** ISO time the minute began. */
+  at: string;
+  fatigue: number;
+  tripFatigue: number;
+  perclos: number | null;
+  blinkRate: number | null;
+  yawns: number;
+  drowsyEvents: number;
+  faceShare: number;
+  /** Set once the server has the minute. */
+  sent?: boolean;
+}
+
 export interface EorDB extends DBSchema {
   /** Out-of-line keys: "app" holds AppSettings, "baseline" holds StoredBaseline. */
   settings: { key: string; value: unknown };
@@ -88,21 +109,54 @@ export interface EorDB extends DBSchema {
   trips: { key: string; value: TripRecord; indexes: { 'by-startedAt': string } };
   events: { key: string; value: DetectionEvent; indexes: { 'by-tripId': string } };
   outbox: { key: string; value: OutboxItem; indexes: { 'by-createdAt': number } };
+  minutes: { key: [string, number]; value: StoredMinute; indexes: { 'by-tripId': string } };
 }
 
 export type Db = IDBPDatabase<EorDB>;
 
 let pending: Promise<Db> | null = null;
+const blockedListeners = new Set<() => void>();
+
+/**
+ * Called when an upgrade has to wait because another tab still has an older version of the database open.
+ * The upgrade continues by itself once that tab is closed. Returns a function that removes the listener.
+ */
+export function onDbBlocked(listener: () => void): () => void {
+  blockedListeners.add(listener);
+  return () => blockedListeners.delete(listener);
+}
+
+/**
+ * Creates the stores of each version in turn, so a database at version 1 keeps all its data and only gains
+ * what is new. Never delete or recreate an existing store here.
+ */
+export function upgradeDb(db: IDBPDatabase<EorDB>, oldVersion: number): void {
+  if (oldVersion < 1) {
+    db.createObjectStore('settings');
+    db.createObjectStore('profile');
+    db.createObjectStore('trips', { keyPath: 'id' }).createIndex('by-startedAt', 'startedAt');
+    db.createObjectStore('events', { keyPath: 'id' }).createIndex('by-tripId', 'tripId');
+    db.createObjectStore('outbox', { keyPath: 'key' }).createIndex('by-createdAt', 'createdAt');
+  }
+  if (oldVersion < 2) {
+    db.createObjectStore('minutes', { keyPath: ['tripId', 'minute'] }).createIndex('by-tripId', 'tripId');
+  }
+}
 
 export function getDb(): Promise<Db> {
   pending ??= openDB<EorDB>(DB_NAME, DB_VERSION, {
-    upgrade(db) {
-      db.createObjectStore('settings');
-      db.createObjectStore('profile');
-      db.createObjectStore('trips', { keyPath: 'id' }).createIndex('by-startedAt', 'startedAt');
-      db.createObjectStore('events', { keyPath: 'id' }).createIndex('by-tripId', 'tripId');
-      db.createObjectStore('outbox', { keyPath: 'key' }).createIndex('by-createdAt', 'createdAt');
+    upgrade: (db, oldVersion) => upgradeDb(db, oldVersion),
+    blocked: () => {
+      for (const listener of blockedListeners) listener();
     },
+    // A newer version of the app in another tab wants to upgrade: let go of the database so it can.
+    blocking: () => void closeDb(),
+    terminated: () => {
+      pending = null;
+    },
+  }).catch((error: unknown) => {
+    pending = null;
+    throw error;
   });
   return pending;
 }
@@ -111,5 +165,9 @@ export function getDb(): Promise<Db> {
 export async function closeDb(): Promise<void> {
   const open = pending;
   pending = null;
-  if (open) (await open).close();
+  try {
+    if (open) (await open).close();
+  } catch {
+    // The open itself failed, so there is nothing to close.
+  }
 }

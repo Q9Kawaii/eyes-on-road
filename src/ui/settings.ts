@@ -45,7 +45,7 @@ export const settingsScreen: ScreenFactory = (ctx) => {
   const showDeleteConfirm = () => {
     clear(confirmArea);
     confirmArea.append(
-      el('p', { className: 'notice notice-warn', text: 'This removes all trips, events, settings and your consent from this device. It cannot be undone. Data already sent to a company is not affected.' }),
+      el('p', { className: 'notice notice-warn', text: 'This removes all trips, events, minute history, settings and your consent from this device. It cannot be undone. Data already sent to a company is not affected.' }),
       button('Delete everything', () => {
         void deleteAllLocalData().then(async () => {
           await ctx.reload();
