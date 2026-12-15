@@ -974,6 +974,81 @@ body {
 
 /* Timeline and legend */
 
+/* Fatigue over a trip: solid and dashed lines, diamond and triangle marks, so nothing relies on colour alone. */
+
+.chart-scroll {
+  overflow-x: auto;
+}
+
+.fc-svg {
+  min-width: 34rem;
+}
+
+.fc-line {
+  fill: none;
+  stroke: var(--color-accent);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.fc-trip-line {
+  fill: none;
+  stroke: var(--color-text);
+  stroke-width: 2.5;
+  stroke-dasharray: 7 4;
+  stroke-linejoin: round;
+}
+
+.fc-dot {
+  fill: var(--color-accent);
+}
+
+.fc-trip-dot {
+  fill: var(--color-text);
+}
+
+.fc-marker {
+  fill: var(--type-color, var(--color-text-muted));
+  stroke: var(--color-surface);
+  stroke-width: 1;
+}
+
+.fc-lane-label {
+  font-size: 12px;
+}
+
+.fc-legend-svg {
+  margin-right: var(--space-2);
+  vertical-align: middle;
+}
+
+.fc-shape {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: var(--space-2);
+  background: var(--color-text-muted);
+}
+
+.fc-shape-yawn {
+  transform: rotate(45deg) scale(0.85);
+}
+
+.fc-shape-alert {
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+.fc-sentence {
+  margin: 0 0 var(--space-3);
+  font-weight: 600;
+}
+
+.fc-compare .table th,
+.fc-compare .table td {
+  white-space: normal;
+}
+
 .legend {
   display: flex;
   flex-wrap: wrap;
@@ -1196,6 +1271,23 @@ body {
   font-size: var(--text-sm);
 }
 
+.lv-trip {
+  display: block;
+  font-variant-numeric: tabular-nums;
+}
+
+.lv-note {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.lv-note[hidden],
+.lv-trip[hidden] {
+  display: none;
+}
+
 .lv-chips {
   display: flex;
   flex-wrap: wrap;
@@ -1307,5 +1399,16 @@ body {
 @media (max-width: 640px) {
   .dash-footer-inner {
     padding: var(--space-4) var(--space-3);
+  }
+}
+
+@media (max-width: 640px) {
+  .fc-compare .table th,
+  .fc-compare .table td {
+    padding: var(--space-2);
+  }
+
+  .fc-compare .table thead th {
+    letter-spacing: 0;
   }
 }

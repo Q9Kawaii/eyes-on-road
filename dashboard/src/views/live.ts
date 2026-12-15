@@ -1,5 +1,6 @@
 import { el } from '../../../src/ui/dom';
 import { ageMs, classifyLive, formatAge, splitLive, type DbLiveStatus, type LiveState } from '../../../src/shared/liveStatus';
+import { liveTrip, tripSummary } from '../analytics/liveTrip';
 import { displayName } from '../analytics/metrics';
 import { canSeeFleet, type DashContext, type View, type ViewFactory } from '../context';
 import { LiveFeed } from '../data/liveFeed';
@@ -29,6 +30,8 @@ interface RowRefs {
   element: HTMLElement;
   age: HTMLElement;
   fatigue: HTMLElement;
+  trip: HTMLElement;
+  note: HTMLElement;
   alerts: HTMLElement;
   state: HTMLElement;
 }
@@ -36,6 +39,8 @@ interface RowRefs {
 function row(driverId: string, name: string, kind: 'live' | 'recent'): RowRefs {
   const age = el('span', { className: 'lv-meta' });
   const fatigue = el('span', { className: 'lv-meta' });
+  const trip = el('span', { className: 'lv-meta lv-trip' });
+  const note = el('p', { className: 'lv-note', attrs: { hidden: '' } });
   const alerts = el('ul', { className: 'lv-chips', attrs: { 'aria-label': 'Open alerts' } });
   const state = el('span', { className: 'lv-meta' });
   const badge = kind === 'live' ? el('span', { className: 'badge badge-low', text: 'Live' }) : el('span', { className: 'badge badge-muted', text: 'Not live' });
@@ -46,9 +51,10 @@ function row(driverId: string, name: string, kind: 'live' | 'recent'): RowRefs {
     badge,
     state,
     age,
-    kind === 'live' ? el('span', { className: 'lv-meta' }, fatigue, alerts) : el('span'),
+    kind === 'live' ? el('span', { className: 'lv-meta' }, fatigue, trip, alerts) : el('span'),
+    note,
   );
-  return { element, age, fatigue, alerts, state };
+  return { element, age, fatigue, trip, note, alerts, state };
 }
 
 function setText(node: HTMLElement, text: string): void {
@@ -103,6 +109,11 @@ export const liveView: ViewFactory = (ctx) => {
       setText(refs.state, STATE_TEXT[item.state]);
       setText(refs.age, formatAge(ageMs(item.updated_at, now)));
       setText(refs.fatigue, `Fatigue ${item.readings.fatigue ?? '--'}`);
+      const trip = liveTrip(item.readings);
+      setText(refs.trip, tripSummary(item.readings));
+      refs.trip.hidden = trip.trip === null;
+      setText(refs.note, trip.note);
+      refs.note.hidden = trip.note === '';
       const alerts = item.readings.alerts ?? [];
       const chips = alerts.slice(0, MAX_ALERT_CHIPS).map((type) => el('li', {}, typeChip(type)));
       const alertKey = alerts.join(',');

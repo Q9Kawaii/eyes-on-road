@@ -2,6 +2,7 @@ import { LOOK_PHONE, MOUNT, RULES } from '../../../src/detection/config';
 import { el } from '../../../src/ui/dom';
 import { Bar, Card, metricRow, TextSlot, type Tone } from '../../../src/ui/monitor/widgets';
 import type { LiveReadings } from '../../../src/shared/liveStatus';
+import { liveTrip } from '../analytics/liveTrip';
 
 /** One live detector card: the same layout as the driver app's live monitor, fed by the readouts the app sends. */
 interface LiveCard {
@@ -20,10 +21,24 @@ function fatigueCard(): LiveCard {
   const card = new Card('fatigue', 'Fatigue score', { wide: true });
   const value = new TextSlot('mon-huge', '--');
   const bar = new Bar([{ at: 0.4, label: '40' }, { at: 0.7, label: '70' }], 'mon-bar-thick');
-  card.body.append(el('div', { className: 'mon-hero' }, value.element, el('span', { className: 'mon-unit', text: '/ 100' })), bar.element);
+  // Trip fatigue and the sentence come from newer app versions. Older rows do not have them.
+  const tripValue = small();
+  const tripBar = new Bar([{ at: 0.25 }, { at: 0.5 }]);
+  const tripRow = metricRow('Trip fatigue', tripValue, tripBar);
+  const trend = small();
+  const trendRow = metricRow('Trend', trend);
+  const note = el('p', { className: 'mon-hint' });
+  card.body.append(el('div', { className: 'mon-hero' }, value.element, el('span', { className: 'mon-unit', text: '/ 100' })), bar.element, tripRow, trendRow, note);
   return {
     card,
     update(r, now) {
+      const t = liveTrip(r);
+      tripRow.hidden = t.trip === null;
+      trendRow.hidden = t.trip === null;
+      tripValue.set(t.trip === null ? '--' : String(t.trip));
+      tripBar.set((t.trip ?? 0) / 100, (t.trip ?? 0) >= 50 ? 'bad' : (t.trip ?? 0) >= 25 ? 'warn' : 'ok');
+      trend.set(t.trend ?? 'Unknown');
+      note.textContent = t.note;
       const score = r.fatigue ?? 0;
       const tone: Tone = score >= 70 ? 'bad' : score >= 40 ? 'warn' : 'ok';
       value.set(has(r, 'fatigue') ? String(score) : '--');

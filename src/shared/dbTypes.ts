@@ -55,6 +55,21 @@ export interface DbEvent {
   created_at: string;
 }
 
+/** Row of public.trip_minutes: one summary per minute of a trip. */
+export interface DbTripMinute {
+  trip_id: string;
+  /** Whole minutes since the trip started. */
+  minute: number;
+  at: string;
+  fatigue: number;
+  trip_fatigue: number;
+  perclos: number | null;
+  blink_rate: number | null;
+  yawns: number;
+  drowsy_events: number;
+  face_share: number;
+}
+
 export const EVENT_TYPES: readonly DetectionEventType[] = [
   'EYES_CLOSED',
   'MICROSLEEP',

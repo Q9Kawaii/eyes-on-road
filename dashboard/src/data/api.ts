@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { DbCompany, DbEvent, DbProfile, DbTrip, Role } from '../../../src/shared/dbTypes';
+import type { DbCompany, DbEvent, DbProfile, DbTrip, DbTripMinute, Role } from '../../../src/shared/dbTypes';
 import { fetchPages, type Paged } from './paging';
 
 const PAGE_SIZE = 1000;
@@ -7,10 +7,13 @@ const MAX_TRIPS = 5000;
 const MAX_EVENTS = 20_000;
 const MAX_MEMBERS = 1000;
 const MAX_TRIP_EVENTS = 2000;
+/** A trip lasts at most 48 hours, minutes 0 to 2880. */
+const MAX_TRIP_MINUTES = 2881;
 
 const TRIP_COLUMNS =
   'id, company_id, driver_id, started_at, ended_at, source, device, distance_km, fatigue_score_max, fatigue_score_avg, alert_count, offline_ms, offline_periods, started_offline, created_at';
 const EVENT_COLUMNS = 'id, trip_id, company_id, driver_id, type, level, started_at, duration_ms, metrics, false_alarm, created_at';
+const MINUTE_COLUMNS = 'trip_id, minute, at, fatigue, trip_fatigue, perclos, blink_rate, yawns, drowsy_events, face_share';
 const PROFILE_COLUMNS = 'id, company_id, role, full_name, driver_code, active, email, created_at';
 const COMPANY_COLUMNS = 'id, name, invite_code, active, created_at';
 
@@ -31,6 +34,8 @@ export interface TripDetailData {
   trip: DbTrip;
   events: DbEvent[];
   driver: DbProfile | null;
+  /** One row per minute. Empty for trips recorded before the minute history existed; null when it could not be read. */
+  minutes: DbTripMinute[] | null;
 }
 
 function fail(error: { message: string } | null): void {
@@ -61,7 +66,7 @@ export class FleetApi {
     const { data, error } = await this.client.from('trips').select(TRIP_COLUMNS).eq('id', tripId).maybeSingle<DbTrip>();
     fail(error);
     if (!data) return null;
-    const [events, driver] = await Promise.all([
+    const [events, driver, minutes] = await Promise.all([
       this.client
         .from('events')
         .select(EVENT_COLUMNS)
@@ -70,10 +75,31 @@ export class FleetApi {
         .limit(MAX_TRIP_EVENTS)
         .returns<DbEvent[]>(),
       this.client.from('profiles').select(PROFILE_COLUMNS).eq('id', data.driver_id).maybeSingle<DbProfile>(),
+      // A failure here must not hide the rest of the trip.
+      this.tripMinutes(tripId).catch(() => null),
     ]);
     fail(events.error);
     fail(driver.error);
-    return { trip: data, events: events.data ?? [], driver: driver.data };
+    return { trip: data, events: events.data ?? [], driver: driver.data, minutes: minutes?.rows ?? null };
+  }
+
+  /** Every minute row of a trip, in order. A trip can have more rows than one request returns, so it is paged. */
+  tripMinutes(tripId: string): Promise<Paged<DbTripMinute>> {
+    return fetchPages(
+      async (from, to) => {
+        const { data, error } = await this.client
+          .from('trip_minutes')
+          .select(MINUTE_COLUMNS)
+          .eq('trip_id', tripId)
+          .order('minute', { ascending: true })
+          .range(from, to)
+          .returns<DbTripMinute[]>();
+        fail(error);
+        return data ?? [];
+      },
+      PAGE_SIZE,
+      MAX_TRIP_MINUTES,
+    );
   }
 
   async loadCompany(companyId: string): Promise<DbCompany | null> {
