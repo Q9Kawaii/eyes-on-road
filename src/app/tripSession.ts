@@ -61,7 +61,7 @@ export interface TripSessionDeps {
 
 const HUD_INTERVAL_MS = 500;
 const HEARTBEAT_MS = 60_000;
-const IDLE_STATUS: EngineStatus = { state: 'ok', fatigueScore: 0, perclos: 0, blinkRate: 0, lastEvent: null };
+const IDLE_STATUS: EngineStatus = { state: 'ok', fatigueScore: 0, tripFatigue: 0, perclos: 0, blinkRate: 0, lastEvent: null };
 
 /** Runs one trip: detection, alerts, persistence and platform safeguards. */
 export class TripSession extends Emitter<{ hud: HudState; error: Error }> implements MonitorSource {

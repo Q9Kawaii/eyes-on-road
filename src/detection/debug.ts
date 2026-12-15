@@ -153,6 +153,8 @@ export interface EngineDebugState {
   blocked: boolean;
 
   fatigueScore: number;
+  /** Trip fatigue, 0 to 100. */
+  tripFatigue: number;
   /** Highest level among open events. */
   maxLevel: number;
 }
@@ -216,6 +218,7 @@ export function createEngineDebugState(): EngineDebugState {
     lowLight: false,
     blocked: false,
     fatigueScore: 0,
+    tripFatigue: 0,
     maxLevel: 0,
   };
 }

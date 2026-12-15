@@ -7,6 +7,7 @@ import { readLookAtPhone, type LookAtPhoneReading } from './lookAtPhone';
 import { Perclos } from './perclos';
 import { PhoneUseDetector } from './phoneUse';
 import { Sustain } from './sustain';
+import { EARLY_WARNING, TripFatigue } from './tripFatigue';
 import type {
   FaceMetrics,
   AlertLevel,
@@ -26,6 +27,8 @@ export interface EngineOptions {
   /** Wall-clock epoch ms corresponding to sample time 0. Defaults to now at the first sample. */
   epochOffsetMs?: number;
   createId?: () => string;
+  /** Trip fatigue evidence carried over from an earlier trip of the same driver, already decayed for the time off. */
+  carriedEvidence?: number;
 }
 
 export interface EngineUpdate {
@@ -108,6 +111,11 @@ export class DetectionEngine {
   private lowLightFired = false;
   private readonly blinks: number[] = [];
   private readonly yawns: number[] = [];
+  /** Yawns up to this time have already raised a FATIGUE alert; only later ones count towards the next. */
+  private yawnsUsedUntil = Number.NEGATIVE_INFINITY;
+  private readonly trip: TripFatigue;
+  /** The open FATIGUE event began under the lowered early-warning thresholds. */
+  private fatigueEarly = false;
   /** Yawn times kept for display; unlike `yawns` it is not cleared when fatigue fires. */
   private readonly yawnLog: number[] = [];
   private readonly weighted: { t: number; weight: number }[] = [];
@@ -145,6 +153,7 @@ export class DetectionEngine {
     this.createId = options.createId ?? (() => crypto.randomUUID());
     this.epochOffsetMs = options.epochOffsetMs ?? null;
     this.factor = SENSITIVITY_FACTOR[options.sensitivity ?? 'medium'];
+    this.trip = new TripFatigue(options.carriedEvidence ?? 0);
     this.phone = new PhoneUseDetector(RULES.phoneMs * this.factor, RULES.phoneWindowMs);
   }
 
@@ -266,7 +275,8 @@ export class DetectionEngine {
     const lowWanted = lowMs >= RULES.lowLightMs && (lowActive || !this.lowLightFired);
     if (this.drive('LOW_LIGHT', t, lowWanted ? 0 : null, this.lowLight, sample)) this.lowLightFired = true;
 
-    // Fatigue from PERCLOS and from repeated yawns.
+    // Fatigue from PERCLOS and from repeated yawns. Trip fatigue is updated first: it sets the thresholds.
+    this.trip.update(t, this.perclos.coverageMs() >= RULES.perclosWarmupMs ? this.perclos.value() : null);
     this.evaluateFatigue(t, sample);
 
     this.updateScore(t, dt);
@@ -330,10 +340,21 @@ export class DetectionEngine {
     return {
       state,
       fatigueScore: Math.round(this.score),
+      tripFatigue: Math.round(this.trip.score(now)),
       perclos: this.perclos.value(),
       blinkRate: this.blinkRate(now) ?? 0,
       lastEvent: this.latest,
     };
+  }
+
+  /** The driver flagged an event as a false alarm: what remains of its trip fatigue evidence is removed. */
+  markFalseAlarm(eventId: string): void {
+    this.trip.markFalseAlarm(eventId);
+  }
+
+  /** Trip fatigue evidence at time t, for carrying over to the next trip. */
+  tripEvidence(t: number): number {
+    return this.trip.evidence(t);
   }
 
   /** True while an event of this type is open. */
@@ -428,6 +449,7 @@ export class DetectionEngine {
     d.blocked = v.blockedNow;
 
     d.fatigueScore = this.score;
+    d.tripFatigue = this.trip.score(t);
     let maxLevel = 0;
     for (const { event } of this.active.values()) maxLevel = Math.max(maxLevel, event.level);
     d.maxLevel = maxLevel;
@@ -436,24 +458,33 @@ export class DetectionEngine {
   private evaluateFatigue(t: number, sample: FrameSample): void {
     const p = this.perclos.value();
     const warmedUp = this.perclos.coverageMs() >= RULES.perclosWarmupMs;
+    const elevated = this.trip.elevated(t);
     const current = this.active.get('FATIGUE');
+    // An open event keeps the thresholds it started under, so trip fatigue crossing 50 does not make it flicker.
+    const early = current ? this.fatigueEarly : elevated;
+    const level1 = early ? EARLY_WARNING.perclosLevel1 : RULES.perclosLevel1;
+    const release = early ? EARLY_WARNING.perclosRelease : RULES.perclosRelease;
     let level: AlertLevel | null = null;
     if (warmedUp) {
       if (p >= RULES.perclosLevel2) level = 2;
-      else if (p >= RULES.perclosLevel1) level = 1;
-      else if (current && p >= RULES.perclosRelease) level = 1;
+      else if (p >= level1) level = 1;
+      else if (current && p >= release) level = 1;
     }
-    this.drive('FATIGUE', t, level, null, sample);
+    if (this.drive('FATIGUE', t, level, null, sample) && !current) this.fatigueEarly = elevated;
+    if (!this.active.has('FATIGUE')) this.fatigueEarly = false;
 
+    // Yawns stay in the score for their whole window. Those that already raised an alert are not counted again.
     const cutoff = t - RULES.yawnWindowMs;
     while (this.yawns.length > 0 && (this.yawns[0] ?? t) < cutoff) this.yawns.shift();
-    if (this.yawns.length >= RULES.yawnsForFatigue && !this.active.has('FATIGUE') && this.cooledDown('FATIGUE', t)) {
-      const event = this.createEvent('FATIGUE', 1, t, { yawns: this.yawns.length, perclos: round(p) });
+    const needed = elevated ? EARLY_WARNING.yawnsForFatigue : RULES.yawnsForFatigue;
+    const fresh = this.yawns.filter((at) => at > this.yawnsUsedUntil).length;
+    if (fresh >= needed && !this.active.has('FATIGUE') && this.cooledDown('FATIGUE', t)) {
+      const event = this.createEvent('FATIGUE', 1, t, { yawns: fresh, perclos: round(p) });
       this.register(event);
       this.lastEndedAt.set('FATIGUE', t);
       this.started = [...(this.started ?? []), event];
       this.ended = [...(this.ended ?? []), event];
-      this.yawns.length = 0;
+      this.yawnsUsedUntil = t;
     }
   }
 
@@ -503,7 +534,7 @@ export class DetectionEngine {
     const onset = sustain?.onset ?? t;
     const event = this.createEvent(type, wanted, onset, this.metricsFor(type, sample));
     this.active.set(type, { event, onset });
-    this.register(event);
+    this.register(event, onset);
     this.started = [...(this.started ?? []), event];
     return true;
   }
@@ -519,8 +550,11 @@ export class DetectionEngine {
     return last === undefined || t - last >= (COOLDOWN_MS[type] ?? 0);
   }
 
-  private register(event: DetectionEvent): void {
+  /** `onset` ties EYES_CLOSED and the MICROSLEEP it escalates to into one closure for trip fatigue. */
+  private register(event: DetectionEvent, onset?: number): void {
     this.latest = event;
+    const closure = event.type === 'EYES_CLOSED' || event.type === 'MICROSLEEP' ? `closure:${onset ?? event.id}` : undefined;
+    this.trip.addEvent(event.id, event.type, this.lastT ?? 0, closure);
     if (event.level >= 1) this.alerts += 1;
     const weight = EVENT_WEIGHT[event.type];
     if (weight) {

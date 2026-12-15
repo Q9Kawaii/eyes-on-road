@@ -81,6 +81,8 @@ export interface EngineStatus {
   state: DriverState;
   /** 0 (alert) to 100 (severely fatigued). */
   fatigueScore: number;
+  /** 0 to 100: evidence of tiredness over the whole trip, fading slowly. */
+  tripFatigue: number;
   /** Fraction of the last 60 s with eyes closed, 0 to 1. */
   perclos: number;
   /** Blinks per minute over the last 60 s. */
