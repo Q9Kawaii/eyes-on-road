@@ -183,7 +183,10 @@ export async function initialise(ctx: AppContext): Promise<void> {
   await ctx.auth.init();
   await ctx.refreshAlertSettings();
   if (ctx.outbox && ctx.syncEnabled()) {
-    for (const trip of abandoned) await ctx.outbox.enqueueTrip(trip.id);
+    for (const trip of abandoned) {
+      await ctx.outbox.enqueueTrip(trip.id);
+      await ctx.outbox.enqueueMinutes(trip.id);
+    }
   }
   void ctx.outbox?.flush();
 }

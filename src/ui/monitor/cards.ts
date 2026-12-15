@@ -47,7 +47,14 @@ function fatigueCard(): CardView {
   const card = new Card('fatigue', 'Fatigue score', { wide: true });
   const value = new TextSlot('mon-huge', '0');
   const bar = new Bar([{ at: 0.4, label: '40' }, { at: 0.7, label: '70' }], 'mon-bar-thick');
-  card.body.append(el('div', { className: 'mon-hero' }, value.element, el('span', { className: 'mon-unit', text: '/ 100' })), bar.element);
+  // Trip fatigue builds over the whole trip and fades slowly, so it stays high after the score itself calms down.
+  const tripValue = small('0');
+  const tripBar = new Bar([{ at: 0.25 }, { at: 0.5 }]);
+  card.body.append(
+    el('div', { className: 'mon-hero' }, value.element, el('span', { className: 'mon-unit', text: '/ 100' })),
+    bar.element,
+    metricRow('Trip fatigue', tripValue, tripBar),
+  );
   return {
     card,
     update({ s }) {
@@ -56,6 +63,9 @@ function fatigueCard(): CardView {
       value.set(String(score));
       value.tone(tone);
       bar.set(score / 100, tone);
+      const trip = Math.round(s.tripFatigue);
+      tripValue.set(String(trip));
+      tripBar.set(trip / 100, trip >= 50 ? 'bad' : trip >= 25 ? 'warn' : 'ok');
       card.light(s.t, tone === 'bad' ? 'triggered' : tone === 'warn' ? 'building' : s.faceVisible ? 'ok' : 'idle');
     },
   };

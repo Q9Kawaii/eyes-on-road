@@ -1,6 +1,7 @@
 import { breakSuggestion } from '../app/tripSummary';
 import type { DetectionEvent } from '../detection/types';
-import type { TripRecord } from '../storage/db';
+import { compareFatigue, trendLabel, type WindowStats } from '../shared/fatigueTrend';
+import type { StoredMinute, TripRecord } from '../storage/db';
 import { button, el, eventLabel, formatDateTime, formatDuration, formatDurationShort } from './dom';
 
 function stat(label: string, value: string): HTMLElement {
@@ -78,5 +79,61 @@ export function eventTimeline(
             ),
           ),
         ),
+  );
+}
+
+const PERCENT = (value: number | null): string => (value === null ? 'No data' : `${Math.round(value * 100)}%`);
+
+function windowCells(stats: WindowStats | null): string[] {
+  if (!stats) return ['Not enough data', '', '', ''];
+  return [
+    String(Math.round(stats.fatigue)),
+    PERCENT(stats.perclos),
+    stats.blinkRate === null ? 'No data' : String(Math.round(stats.blinkRate)),
+    String(stats.yawns),
+  ];
+}
+
+/** The start, half an hour earlier and the end of a trip side by side, with a plain sentence. */
+export function pastVersusPresent(minutes: readonly StoredMinute[], ended: boolean): HTMLElement {
+  const title = el('h2', { text: 'Past versus present' });
+  if (minutes.length === 0) {
+    return el('section', { className: 'card' }, title, el('p', { className: 'muted', text: 'The minute history was not recorded for this trip.' }));
+  }
+  const result = compareFatigue(minutes);
+  const row = (label: string, stats: WindowStats | null): HTMLElement => {
+    const cells = windowCells(stats);
+    return el(
+      'tr',
+      {},
+      el('th', { text: label, attrs: { scope: 'row' } }),
+      ...(stats ? cells.map((text) => el('td', { text })) : [el('td', { className: 'muted', text: cells[0] ?? '', attrs: { colspan: '4' } })]),
+    );
+  };
+  return el(
+    'section',
+    { className: 'card stack' },
+    title,
+    el('p', { className: 'notice', text: result.sentence, attrs: { role: 'note' } }),
+    el(
+      'div',
+      { className: 'table-scroll' },
+      el(
+        'table',
+        { className: 'compare-table' },
+        el('caption', { className: 'visually-hidden', text: 'Fatigue over 10 minute windows of the trip' }),
+        el(
+          'thead',
+          {},
+          el('tr', {}, ...['Window', 'Fatigue', 'PERCLOS', 'Blinks/min', 'Yawns'].map((h) => el('th', { text: h, attrs: { scope: 'col' } }))),
+        ),
+        el('tbody', {}, row('Start', result.start), row('30 min ago', result.earlier), row(ended ? 'End of trip' : 'Now', result.now)),
+      ),
+    ),
+    el(
+      'p',
+      { className: 'muted' },
+      result.tripFatigue === null ? '' : `Trip fatigue ${ended ? 'at the end' : 'now'}: ${result.tripFatigue}. Trend: ${trendLabel(result.trend).toLowerCase()}.`,
+    ),
   );
 }

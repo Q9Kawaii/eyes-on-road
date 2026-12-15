@@ -4,9 +4,12 @@ import type { DetectionEventType } from '../detection/types';
 import type { MountState } from '../sensors/mount';
 import type { MonitorSource } from './monitorFeed';
 import { EVENT_TYPES } from '../shared/dbTypes';
+import type { FatigueComparison } from '../shared/fatigueTrend';
 import { LIVE_READINGS_MAX_BYTES, type LiveEventBrief, type LiveReadings, type StandReading } from '../shared/liveStatus';
 
 export const LIVE_EVENT_COUNT = 5;
+/** The sentence is cut to this length to keep the row small. */
+export const NOTE_MAX_LENGTH = 100;
 
 export interface SnapshotInput {
   s: Readonly<EngineDebugState>;
@@ -24,6 +27,8 @@ export interface SnapshotInput {
   offline?: boolean;
   /** Recent events, newest first. */
   events: readonly LiveEventBrief[];
+  /** Past versus present comparison, or null before the trip has a few minutes. */
+  comparison?: Pick<FatigueComparison, 'trend' | 'sentence'> | null;
 }
 
 const round = (value: number, digits: number): number => {
@@ -44,6 +49,9 @@ export function buildLiveSnapshot(input: SnapshotInput): LiveReadings {
   const { s, mount, battery } = input;
   return {
     fatigue: Math.round(s.fatigueScore),
+    trip: Math.round(s.tripFatigue),
+    trend: input.comparison?.trend ?? 'unknown',
+    note: (input.comparison?.sentence ?? '').slice(0, NOTE_MAX_LENGTH),
     alerts: [...input.active],
     face: s.faceVisible,
     eyesClosed: s.eyesClosed,
@@ -91,6 +99,7 @@ export interface MonitorSnapshotInput {
   frame: DebugFrame | null;
   battery: BatteryInfo | null;
   events: readonly LiveEventBrief[];
+  comparison?: SnapshotInput['comparison'];
   offline?: boolean;
   speedKmh?: number | null;
 }
@@ -107,6 +116,7 @@ export function snapshotFromMonitor(input: MonitorSnapshotInput): LiveReadings {
     mount: source.environment().mount ?? null,
     battery: input.battery,
     events: input.events,
+    comparison: input.comparison ?? null,
     ...(input.offline === undefined ? {} : { offline: input.offline }),
     ...(input.speedKmh === undefined ? {} : { speedKmh: input.speedKmh }),
   });

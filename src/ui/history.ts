@@ -1,9 +1,10 @@
 import { flagFalseAlarm } from '../app/feedback';
+import { listMinutes } from '../storage/minutes';
 import { getTrip, listEventsForTrip, listTrips } from '../storage/trips';
 import type { DetectionEvent } from '../detection/types';
 import { button, el, formatDateTime, formatDuration, replace } from './dom';
 import { page, type ScreenFactory } from './screen';
-import { eventTimeline, tripOverview } from './tripView';
+import { eventTimeline, pastVersusPresent, tripOverview } from './tripView';
 
 export const historyScreen: ScreenFactory = (ctx) => {
   const list = el('div', { className: 'stack' }, el('p', { text: 'Loading' }));
@@ -52,7 +53,7 @@ export const tripDetailScreen: ScreenFactory = (ctx, route) => {
   let disposed = false;
 
   const load = async (): Promise<void> => {
-    const [trip, events] = await Promise.all([getTrip(tripId), listEventsForTrip(tripId)]);
+    const [trip, events, minutes] = await Promise.all([getTrip(tripId), listEventsForTrip(tripId), listMinutes(tripId)]);
     if (disposed) return;
     const report = async (event: DetectionEvent): Promise<void> => {
       await flagFalseAlarm(event.id, ctx.syncEnabled() ? ctx.outbox : null);
@@ -60,6 +61,7 @@ export const tripDetailScreen: ScreenFactory = (ctx, route) => {
     };
     replace(body, 
       trip ? tripOverview(trip) : el('p', { text: 'This trip was not found on this device.' }),
+      trip ? pastVersusPresent(minutes, trip.endedAt !== null) : null,
       trip ? eventTimeline(trip, events, (event) => void report(event)) : null,
       button('Back to history', () => ctx.navigate({ name: 'history' }), 'button-quiet'),
     );

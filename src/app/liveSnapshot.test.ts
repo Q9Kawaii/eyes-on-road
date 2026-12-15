@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createEngineDebugState } from '../detection/debug';
 import { EVENT_TYPES } from '../shared/dbTypes';
 import { LIVE_READINGS_MAX_BYTES, type LiveEventBrief } from '../shared/liveStatus';
-import { buildLiveSnapshot, readingsSize, withinLimit, type SnapshotInput } from './liveSnapshot';
+import { buildLiveSnapshot, NOTE_MAX_LENGTH, readingsSize, withinLimit, type SnapshotInput } from './liveSnapshot';
 
 function input(overrides: Partial<SnapshotInput> = {}): SnapshotInput {
   return {
@@ -46,6 +46,15 @@ describe('buildLiveSnapshot', () => {
     });
   });
 
+  it('carries trip fatigue, the trend and the sentence, and works without a comparison', () => {
+    const s = { ...createEngineDebugState(), tripFatigue: 41.6 };
+    const r = buildLiveSnapshot(input({ s, comparison: { trend: 'falling', sentence: 'Calm now, but showed signs of fatigue 20 min ago.' } }));
+    expect(r).toMatchObject({ trip: 42, trend: 'falling', note: 'Calm now, but showed signs of fatigue 20 min ago.' });
+    expect(buildLiveSnapshot(input({ s })).note).toBe('');
+    expect(buildLiveSnapshot(input({ s })).trend).toBe('unknown');
+    expect(buildLiveSnapshot(input({ s, comparison: { trend: 'steady', sentence: 'x'.repeat(500) } })).note).toHaveLength(NOTE_MAX_LENGTH);
+  });
+
   it('uses null for values that are not known', () => {
     const r = buildLiveSnapshot(
       input({ ear: null, battery: null, mount: null, s: { ...createEngineDebugState(), blinkRate: null, luminance: null } }),
@@ -84,9 +93,10 @@ describe('buildLiveSnapshot', () => {
         active: [...EVENT_TYPES],
         events: [0, 1, 2, 3, 4].map(brief),
         speedKmh: 120,
+        comparison: { trend: 'rising', sentence: 'Less tired than 30 minutes ago, but still showing signs of fatigue. Trip fatigue is high.' },
         offline: true,
         phoneSeen: true,
-        s: { ...createEngineDebugState(), fatigueScore: 100, faceVisible: true, luminance: 255, blinkRate: 30, lookPhone: 'screen' },
+        s: { ...createEngineDebugState(), fatigueScore: 100, tripFatigue: 100, faceVisible: true, luminance: 255, blinkRate: 30, lookPhone: 'screen' },
       }),
     );
     expect(readingsSize(r)).toBeLessThan(LIVE_READINGS_MAX_BYTES);

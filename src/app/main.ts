@@ -15,6 +15,7 @@ import { settingsScreen } from '../ui/settings';
 import { setupScreen } from '../ui/setup';
 import { summaryScreen } from '../ui/summary';
 import { startInstallTracking } from '../platform/install';
+import { getDb, onDbBlocked } from '../storage/db';
 import { hasValidConsent } from '../storage/settings';
 import { isDriverSession } from '../sync/access';
 import { createContext, initialise } from './context';
@@ -39,7 +40,18 @@ const UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1000;
 
 const CAMERA_ROUTES: ReadonlySet<RouteName> = new Set(['setup', 'calibrate', 'drive', 'live']);
 
+/** Tells the driver to close another open copy of the app that is holding up an update of the local data. */
+function watchBlockedUpgrade(): void {
+  const notice = document.createElement('p');
+  notice.className = 'notice notice-warn';
+  notice.setAttribute('role', 'alert');
+  notice.textContent = 'The app is updating its stored data. Close any other open tab or window of this app to continue.';
+  onDbBlocked(() => document.body.prepend(notice));
+  void getDb().then(() => notice.remove(), () => undefined);
+}
+
 function start(root: HTMLElement): void {
+  watchBlockedUpgrade();
   const router = new Router(createWindowTarget());
   const ctx = createContext(router);
   const bottomBar = createBottomBar(ctx);

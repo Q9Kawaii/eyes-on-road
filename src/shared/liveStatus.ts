@@ -1,5 +1,6 @@
 import type { AlertLevel, DetectionEventType } from '../detection/types';
 import type { LookAtPhoneState } from '../detection/lookAtPhone';
+import type { Trend } from './fatigueTrend';
 
 /** How often the driver app writes its live status. */
 export const LIVE_INTERVAL_MS = 2000;
@@ -28,6 +29,12 @@ export interface LiveEventBrief {
 export interface LiveReadings {
   /** Fatigue score, 0 to 100. */
   fatigue: number;
+  /** Trip fatigue, 0 to 100: evidence over the whole trip, fading slowly. Missing in rows from older app versions. */
+  trip: number;
+  /** Recent minutes against 30 minutes earlier. Missing in older rows. */
+  trend: Trend;
+  /** A plain sentence comparing past and present, empty until a few minutes of the trip exist. Missing in older rows. */
+  note: string;
   /** Types of the events that are open right now. */
   alerts: DetectionEventType[];
   face: boolean;

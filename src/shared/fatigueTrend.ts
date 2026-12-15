@@ -44,6 +44,9 @@ export const TREND = {
   signPerclos: 0.15,
 } as const;
 
+/** The sentence for a calm driver whose trip fatigue is low too. */
+export const CALM_SENTENCE = 'Calm, with no recent signs of fatigue.';
+
 export interface WindowStats {
   /** First and last minute number of the window. */
   from: number;
@@ -160,7 +163,7 @@ function describe(
       : 'Not enough recent data to compare.';
   }
   if (isCalm(now)) {
-    if (!elevated) return 'Calm, with no recent signs of fatigue.';
+    if (!elevated) return CALM_SENTENCE;
     const sign = [...minutes].reverse().find((m) => m.minute < now.from && showsSigns(m));
     if (sign) return `Calm now, but showed signs of fatigue ${last.minute - sign.minute} min ago.`;
     return 'Calm now, but fatigue from earlier has not worn off.';

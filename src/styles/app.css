@@ -711,6 +711,23 @@ progress {
   color: var(--color-text-muted);
 }
 
+.trip-fatigue {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.trip-note {
+  margin: 0;
+  max-width: 28rem;
+  font-size: var(--text-sm);
+  line-height: 1.35;
+  text-align: center;
+  color: var(--color-text-muted);
+}
+
 .trip-time {
   margin: 0;
   font-size: clamp(2rem, 8vmin, 3.5rem);
@@ -1067,4 +1084,36 @@ body[data-route='home'] .app-footer .install-slot {
   font-size: var(--text-xs, 0.75rem);
   color: var(--color-text-subtle);
   font-variant-numeric: tabular-nums;
+}
+
+/* Past versus present table in the trip summary. */
+.table-scroll {
+  overflow-x: auto;
+}
+
+.compare-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.compare-table th,
+.compare-table td {
+  padding: var(--space-2) var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+  text-align: right;
+}
+
+.compare-table th:first-child,
+.compare-table td:first-child {
+  text-align: left;
+}
+
+.compare-table tbody th {
+  font-weight: 600;
+}
+
+.compare-table td[colspan] {
+  text-align: left;
 }

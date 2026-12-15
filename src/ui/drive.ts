@@ -1,7 +1,9 @@
 import { CALIBRATION_DURATION_MS, Calibrator, type CalibrationFailure } from '../detection/calibration';
 import { PreviewAnalyzer } from '../vision/previewAnalyzer';
+import { loadCarriedEvidence } from '../app/carryOver';
 import { TripSession, type HudState } from '../app/tripSession';
 import { POLICY } from '../alerts/policy';
+import { CALM_SENTENCE } from '../shared/fatigueTrend';
 import type { Baseline, DriverState } from '../detection/types';
 import { button, el, eventLabel, formatDuration } from './dom';
 import { FAILURE_TEXT } from './calibrate';
@@ -30,6 +32,9 @@ export const driveScreen: ScreenFactory = (ctx) => {
     el('div', { className: 'ring-inner' }, ringLabel, el('span', { className: 'score-line' }, scoreValue, el('span', { className: 'score-unit', text: ' / 100' }))),
   );
   const scoreCaption = el('p', { className: 'score-caption', text: 'Fatigue score' });
+  // Trip fatigue builds over the drive and fades slowly. The note appears only when there is something to say.
+  const tripLine = el('p', { className: 'trip-fatigue' });
+  const tripNote = el('p', { className: 'trip-note', attrs: { hidden: '' } });
   const elapsed = el('p', { className: 'trip-time', attrs: { 'aria-label': 'Trip time' } });
   const indicators = el('ul', { className: 'indicators', attrs: { 'aria-label': 'System status' } });
   const announcer = el('p', { className: 'visually-hidden', attrs: { role: 'status', 'aria-live': 'polite' } });
@@ -100,7 +105,7 @@ export const driveScreen: ScreenFactory = (ctx) => {
 
   const element = el('main', { className: 'drive drive-ok' },
     el('header', { className: 'drive-top' }, indicators),
-    el('section', { className: 'drive-center' }, ring, scoreCaption, elapsed),
+    el('section', { className: 'drive-center' }, ring, scoreCaption, tripLine, tripNote, elapsed),
     previewSlot,
     errorText,
     el('footer', { className: 'drive-actions' }, previewToggle, monitorToggle, falseAlarmButton, recalibrateButton, stopButton),
@@ -270,6 +275,10 @@ export const driveScreen: ScreenFactory = (ctx) => {
     }
     setText(ringLabel, STATE_TEXT[state]);
     setText(scoreValue, String(fatigueScore));
+    setText(tripLine, `Trip fatigue ${hud.status.tripFatigue}`);
+    const note = hud.comparison?.now && hud.comparison.sentence !== CALM_SENTENCE ? hud.comparison.sentence : '';
+    setText(tripNote, note);
+    setHidden(tripNote, note === '');
     setText(elapsed, formatDuration(hud.elapsedMs));
     if (previousState !== state) {
       announcer.textContent = `Status ${STATE_TEXT[state].toLowerCase()}`;
@@ -336,6 +345,8 @@ export const driveScreen: ScreenFactory = (ctx) => {
       ctx.navigate({ name: 'setup' });
       return;
     }
+    const driverId = ctx.auth.state.userId;
+    const carriedEvidence = await loadCarriedEvidence(driverId);
     const next = new TripSession({
       runtime,
       alarm: ctx.alarm,
@@ -344,6 +355,8 @@ export const driveScreen: ScreenFactory = (ctx) => {
       flash: ctx.flash,
       outbox: ctx.syncEnabled() ? ctx.outbox : null,
       live: ctx.livePush(),
+      driverId,
+      carriedEvidence,
       settings,
       baseline: baseline.baseline,
     });

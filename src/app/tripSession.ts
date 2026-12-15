@@ -5,9 +5,10 @@ import type { Haptics } from '../alerts/haptics';
 import type { Voice } from '../alerts/voice';
 import type { CameraState } from '../camera/CameraManager';
 import { DetectionEngine } from '../detection/engine';
-import type { DebugFrame } from '../detection/debug';
+import type { DebugFrame, EngineDebugState } from '../detection/debug';
 import { DetectionPipeline } from '../detection/pipeline';
 import { isAttentive } from '../detection/debug';
+import { MinuteAggregator, type MinuteRecord } from '../detection/minuteAggregator';
 import type { Baseline, DetectionEvent, DetectionEventType, EngineStatus } from '../detection/types';
 import { clearBackgroundNotification, notifyBackgrounded } from '../platform/notifications';
 import { BatteryMonitor, type BatteryInfo } from '../platform/battery';
@@ -17,10 +18,13 @@ import { WakeLockManager } from '../platform/wakeLock';
 import { MotionFeed, motionUsable } from '../sensors/motion';
 import { MountMonitor, type MountTransition } from '../sensors/mount';
 import { Emitter } from '../shared/emitter';
+import { compareFatigue, type FatigueComparison, type TrendMinute } from '../shared/fatigueTrend';
 import type { AppSettings, TripRecord } from '../storage/db';
+import { saveMinutes } from '../storage/minutes';
 import { listEventsForTrip, saveEvent, saveTrip } from '../storage/trips';
 import { getFaceDelegate } from '../vision/delegate';
 import { ConnectivityTracker, type OfflinePeriod } from './connectivity';
+import { storeCarriedEvidence } from './carryOver';
 import { flagFalseAlarm } from './feedback';
 import { LivePublisher, type LivePushConfig } from './livePublisher';
 import { snapshotFromMonitor } from './liveSnapshot';
@@ -43,6 +47,8 @@ export interface HudState {
   resume: { hiddenMs: number } | null;
   /** The phone has no connection, so the live view is unavailable. */
   offline: boolean;
+  /** Latest past versus present comparison, refreshed once a minute. Null before the first minute is complete. */
+  comparison: FatigueComparison | null;
 }
 
 export interface TripSessionDeps {
@@ -57,6 +63,10 @@ export interface TripSessionDeps {
   baseline: Baseline;
   /** Where to publish the live status for the fleet dashboard. Null when signed out or without a backend. */
   live?: LivePushConfig | null;
+  /** The signed in driver. Trip fatigue is carried over and minutes are sent for this driver only. */
+  driverId?: string | null;
+  /** Trip fatigue evidence carried over from the driver's earlier trip, already decayed for the time off. */
+  carriedEvidence?: number;
 }
 
 const HUD_INTERVAL_MS = 500;
@@ -103,6 +113,11 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
   private feed: MonitorFeed | null = null;
   /** Alerts flagged while their event was still open and not yet stored. */
   private readonly pendingFalseAlarms = new Set<string>();
+  private minutes: MinuteAggregator | null = null;
+  /** Finished minutes of this trip, for the comparison. */
+  private readonly minuteLog: TrendMinute[] = [];
+  private comparison: FatigueComparison | null = null;
+  private readonly minuteSaves: Promise<void>[] = [];
 
   constructor(private readonly deps: TripSessionDeps) {
     super();
@@ -111,6 +126,7 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
       tripId: this.tripId,
       baseline: deps.baseline,
       sensitivity: settings.sensitivity,
+      ...(deps.carriedEvidence ? { carriedEvidence: deps.carriedEvidence } : {}),
     });
     this.escalation = new EscalationController(
       { alarm, voice, haptics, flash },
@@ -150,6 +166,7 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
     this.startedPerf = performance.now();
     this.startedAtIso = new Date().toISOString();
     this.running = true;
+    this.minutes = new MinuteAggregator(this.startedPerf, Date.parse(this.startedAtIso));
     this.tracker = new ConnectivityTracker({
       online: navigator.onLine,
       startMs: this.startedPerf,
@@ -171,6 +188,7 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
         this.lastFrame = frame;
         const state = this.engine.getDebugState();
         this.escalation.observe(isAttentive(state));
+        this.recordMinute(frame.t, state);
         this.feed?.onFrame(frame, state);
       },
     });
@@ -192,7 +210,7 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
       this.mount.tick(performance.now());
       this.publish();
     }, HUD_INTERVAL_MS);
-    this.heartbeatTimer = setInterval(() => void this.saveProvisional(), HEARTBEAT_MS);
+    this.heartbeatTimer = setInterval(() => void this.heartbeat(), HEARTBEAT_MS);
     this.publish();
   }
 
@@ -258,6 +276,7 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
   async markFalseAlarm(eventId: string): Promise<void> {
     this.pendingFalseAlarms.add(eventId);
     try {
+      this.engine.markFalseAlarm(eventId);
       await flagFalseAlarm(eventId, this.deps.outbox);
     } catch (error) {
       this.emit('error', error instanceof Error ? error : new Error('Could not save the feedback'));
@@ -306,15 +325,22 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
     void clearBackgroundNotification();
     this.deps.runtime.stopCamera();
 
+    if (this.minutes) this.collectMinutes(this.minutes.finish(endPerf));
+    await Promise.all(this.minuteSaves.splice(0));
+    await this.carryOn(endPerf);
+
     const record = await this.buildRecord(new Date().toISOString(), endPerf - this.startedPerf);
     await saveTrip(record);
     await this.deps.outbox?.enqueueTrip(record.id);
+    await this.deps.outbox?.enqueueMinutes(record.id);
     this.clear();
     return record;
   }
 
   private handleUpdate(started: readonly DetectionEvent[], ended: readonly DetectionEvent[]): void {
+    const now = performance.now();
     for (const event of started) {
+      this.minutes?.noteEvent(event.type, now);
       this.escalation.handleStart(event);
       this.noteLive(event);
     }
@@ -459,6 +485,7 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
       frame: this.lastFrame,
       battery: this.batteryInfo,
       events: this.publisher?.events ?? [],
+      comparison: this.comparison,
     });
   }
 
@@ -495,6 +522,47 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
     return net ? { ...withMount, ...net } : withMount;
   }
 
+  /** Feeds one frame to the minute history and stores each minute as it completes. */
+  private recordMinute(t: number, state: Readonly<EngineDebugState>): void {
+    if (!this.minutes || !this.running) return;
+    this.minutes.add({
+      t,
+      fatigue: state.fatigueScore,
+      tripFatigue: state.tripFatigue,
+      faceVisible: state.faceVisible,
+      eyesClosed: state.eyesClosed,
+      blinkRate: state.blinkRate,
+    });
+    const done = this.minutes.take();
+    if (done.length > 0) this.collectMinutes(done);
+  }
+
+  private collectMinutes(records: readonly MinuteRecord[]): void {
+    if (records.length === 0) return;
+    for (const m of records) this.minuteLog.push(m);
+    this.comparison = compareFatigue(this.minuteLog);
+    const driverId = this.deps.driverId ?? '';
+    const stored = records.map((m) => ({ ...m, tripId: this.tripId, driverId }));
+    this.minuteSaves.push(
+      saveMinutes(stored)
+        .then(() => (this.running ? this.deps.outbox?.enqueueMinutes(this.tripId) : undefined))
+        .catch((error: unknown) => this.emit('error', error instanceof Error ? error : new Error('Could not save the minute history'))),
+    );
+  }
+
+  /** Remembers the trip fatigue for the next trip of this driver. A failure here never disturbs the trip. */
+  private async carryOn(t: number): Promise<void> {
+    try {
+      await storeCarriedEvidence(this.deps.driverId ?? null, this.engine.tripEvidence(t));
+    } catch {
+      // The next heartbeat tries again.
+    }
+  }
+
+  private async heartbeat(): Promise<void> {
+    await Promise.all([this.saveProvisional(), this.carryOn(performance.now())]);
+  }
+
   /** Writes the in-progress trip so an interrupted session still leaves a record. */
   private async saveProvisional(): Promise<void> {
     try {
@@ -517,6 +585,7 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
       reducedQuality: this.quality.profile.label === 'reduced',
       resume: this.resume,
       offline: this.tracker?.offline ?? false,
+      comparison: this.comparison,
     };
     this.lastHud = hud;
     this.emit('hud', hud);
