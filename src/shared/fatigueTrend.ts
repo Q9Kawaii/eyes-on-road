@@ -163,9 +163,13 @@ function describe(
       : 'Not enough recent data to compare.';
   }
   if (isCalm(now)) {
+    // A single sign inside the latest window can leave its averages calm, so the whole trip is searched.
+    const sign = [...minutes].reverse().find(showsSigns);
+    const ago = sign ? last.minute - sign.minute : null;
+    if (ago !== null && (elevated || ago < TREND.windowMinutes)) {
+      return ago < 1 ? 'Mostly calm, but showed signs of fatigue in the last minute.' : `Calm now, but showed signs of fatigue ${ago} min ago.`;
+    }
     if (!elevated) return CALM_SENTENCE;
-    const sign = [...minutes].reverse().find((m) => m.minute < now.from && showsSigns(m));
-    if (sign) return `Calm now, but showed signs of fatigue ${last.minute - sign.minute} min ago.`;
     return 'Calm now, but fatigue from earlier has not worn off.';
   }
   const high = tripFatigue !== null && tripFatigue >= TREND.highTrip;

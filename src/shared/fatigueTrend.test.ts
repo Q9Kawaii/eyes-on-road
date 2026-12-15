@@ -119,6 +119,13 @@ describe('sentence', () => {
     expect(result.sentence).toBe('Calm, with no recent signs of fatigue.');
   });
 
+  it('mentions a sign inside the latest window even when trip fatigue is low', () => {
+    const at = (when: number) => compareFatigue(trip(40, (n) => (n === when ? { drowsyEvents: 1, tripFatigue: 22 } : {}))).sentence;
+    expect(at(36)).toBe('Calm now, but showed signs of fatigue 3 min ago.');
+    expect(at(39)).toBe('Mostly calm, but showed signs of fatigue in the last minute.');
+    expect(at(20)).toBe('Calm, with no recent signs of fatigue.');
+  });
+
   it('describes rising and falling fatigue, and a high trip level', () => {
     expect(compareFatigue(trip(60, (n) => ({ fatigue: n >= 50 ? 60 : 10 }))).sentence).toBe('More tired than 30 minutes ago.');
     expect(compareFatigue(trip(60, (n) => ({ fatigue: n >= 50 ? 55 : 10, tripFatigue: 70 }))).sentence).toBe('More tired than 30 minutes ago. Trip fatigue is high.');
