@@ -553,6 +553,7 @@ body {
   background: var(--color-surface-raised);
 }
 
+.table tbody tr:last-child th,
 .table tbody tr:last-child td {
   border-bottom: 0;
 }
@@ -1411,4 +1412,9 @@ body {
   .fc-compare .table thead th {
     letter-spacing: 0;
   }
+}
+
+.legend + h3,
+.panel > * + h3 {
+  margin-top: var(--space-6);
 }

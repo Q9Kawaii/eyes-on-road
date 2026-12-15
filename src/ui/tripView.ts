@@ -121,11 +121,11 @@ export function pastVersusPresent(minutes: readonly StoredMinute[], ended: boole
       el(
         'table',
         { className: 'compare-table' },
-        el('caption', { className: 'visually-hidden', text: 'Fatigue over 10 minute windows of the trip' }),
+        el('caption', { className: 'visually-hidden', text: 'Fatigue over 10 minute windows of the trip. Blinks are per minute.' }),
         el(
           'thead',
           {},
-          el('tr', {}, ...['Window', 'Fatigue', 'PERCLOS', 'Blinks/min', 'Yawns'].map((h) => el('th', { text: h, attrs: { scope: 'col' } }))),
+          el('tr', {}, ...['Window', 'Fatigue', 'PERCLOS', 'Blinks', 'Yawns'].map((h) => el('th', { text: h, attrs: { scope: 'col' } }))),
         ),
         el('tbody', {}, row('Start', result.start), row('30 min ago', result.earlier), row(ended ? 'End of trip' : 'Now', result.now)),
       ),
