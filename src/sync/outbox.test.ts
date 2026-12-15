@@ -495,10 +495,10 @@ describe('Outbox', () => {
       expect(storage.minutes[0]?.sent).toBe(true);
     });
 
-    it('stops retrying when the trip row never reaches the server', async () => {
+    it.each(['42501', '23503'])('stops retrying when the trip row never reaches the server (%s)', async (code) => {
       const { storage, sink, outbox, state } = setup();
       storage.minutes.push(minuteRecord('t1', 0));
-      sink.minuteError = { code: '23503', message: 'foreign key' };
+      sink.minuteError = { code, message: 'no trip' };
       await outbox.enqueueMinutes('t1');
       for (let i = 0; i < MAX_MINUTES_ATTEMPTS; i += 1) {
         await outbox.flush();

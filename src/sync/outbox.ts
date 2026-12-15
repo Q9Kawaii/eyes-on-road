@@ -65,8 +65,11 @@ export const MAX_FEEDBACK_ATTEMPTS = 8;
 export const MINUTES_BATCH = 500;
 /** Minutes whose trip row the server keeps refusing are given up after this many tries. */
 export const MAX_MINUTES_ATTEMPTS = 8;
-/** Postgres foreign key violation: the trip row is not on the server. */
-export const FOREIGN_KEY = '23503';
+/**
+ * The trip row is not on the server, or belongs to someone else. Row level security is checked before the
+ * foreign key, so the server normally answers 42501 rather than 23503.
+ */
+const NO_TRIP_CODES: ReadonlySet<string> = new Set(['42501', '23503']);
 
 export type Outcome = 'success' | 'retry' | 'drop';
 
@@ -187,7 +190,7 @@ export class Outbox {
         await this.removeIfUnchanged(item);
         continue;
       }
-      if (outcome === 'retry' && item.kind === 'minutes' && error?.code === FOREIGN_KEY && item.attempts + 1 >= MAX_MINUTES_ATTEMPTS) {
+      if (outcome === 'retry' && item.kind === 'minutes' && error?.code && NO_TRIP_CODES.has(error.code) && item.attempts + 1 >= MAX_MINUTES_ATTEMPTS) {
         await this.removeIfUnchanged(item);
         continue;
       }
