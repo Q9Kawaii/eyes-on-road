@@ -103,6 +103,8 @@ const EVENT_LABELS: Record<string, string> = {
   DEVICE_REMOVED: 'Phone removed from stand',
   LOOKING_AT_PHONE: 'Looking at phone',
   OFFLINE: 'No connection',
+  PHONE_CALL: 'Possible phone call',
+  APP_CLOSED: 'App closed during trip',
 };
 
 export function eventLabel(type: string): string {

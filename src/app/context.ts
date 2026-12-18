@@ -4,7 +4,8 @@ import { Haptics } from '../alerts/haptics';
 import { Voice } from '../alerts/voice';
 import { createOutboxStorage } from '../storage/outboxStore';
 import { clearBaseline, loadProfile, lookupBaseline, loadSettings, saveBaseline, saveProfile, saveSettings } from '../storage/settings';
-import type { AppSettings, LocalProfile } from '../storage/db';
+import type { AppSettings, LocalProfile, TripRecord } from '../storage/db';
+import type { DetectionEvent } from '../detection/types';
 import { AlertSettingsApi } from '../sync/alertSettings';
 import { DRIVER_SESSION_MESSAGE, driverSessionProblem, isDriverSession } from '../sync/access';
 import { AuthService } from '../sync/auth';
@@ -15,7 +16,8 @@ import { createKeepaliveWriter } from '../sync/keepalive';
 import type { LivePushConfig } from './livePublisher';
 import { getSupabase } from '../sync/supabase';
 import type { Baseline } from '../detection/types';
-import { closeOpenTrips } from '../storage/trips';
+import { closeOpenTrips, saveEvent, saveTrip } from '../storage/trips';
+import { appClosedEvent, countAppClosed } from './closedTrips';
 import type { Route, Router } from './router';
 import { VisionRuntime } from './runtime';
 import { INITIAL_STATE, Store, type AppState } from './store';
@@ -179,15 +181,36 @@ export function createContext(router: Router): AppContext {
   return ctx;
 }
 
+/**
+ * A trip found open at the start means the app was closed or killed during it. Each gets an APP_CLOSED event at its
+ * last heartbeat, stored with the trip so it is queued for synchronisation like any other event.
+ */
+async function recordClosedTrips(closed: readonly TripRecord[]): Promise<{ trip: TripRecord; event: DetectionEvent | null }[]> {
+  const out: { trip: TripRecord; event: DetectionEvent | null }[] = [];
+  for (const trip of closed) {
+    try {
+      const event = appClosedEvent(trip);
+      const counted = countAppClosed(trip);
+      await saveEvent(event);
+      await saveTrip(counted);
+      out.push({ trip: counted, event });
+    } catch {
+      out.push({ trip, event: null });
+    }
+  }
+  return out;
+}
+
 /** Loads persisted state and restores the account session. */
 export async function initialise(ctx: AppContext): Promise<void> {
-  const abandoned = await closeOpenTrips();
+  const abandoned = await recordClosedTrips(await closeOpenTrips());
   await ctx.reload();
   await ctx.auth.init();
   await ctx.refreshAlertSettings();
   if (ctx.outbox && ctx.syncEnabled()) {
-    for (const trip of abandoned) {
+    for (const { trip, event } of abandoned) {
       await ctx.outbox.enqueueTrip(trip.id);
+      if (event) await ctx.outbox.enqueueEvent(event);
       await ctx.outbox.enqueueMinutes(trip.id);
     }
   }
