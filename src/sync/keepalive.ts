@@ -28,9 +28,22 @@ export function buildKeepaliveUpsert(baseUrl: string, anonKey: string, token: st
   };
 }
 
-/** Sends one upsert that survives the page. Returns false when it could not even be started. */
+/** A delete of the rows where `column` equals `value`, as a plain request. */
+export function buildKeepaliveDelete(baseUrl: string, anonKey: string, token: string, table: string, column: string, value: string): KeepaliveRequest {
+  return {
+    url: `${baseUrl.replace(/\/+$/, '')}/rest/v1/${table}?${encodeURIComponent(column)}=eq.${encodeURIComponent(value)}`,
+    init: {
+      method: 'DELETE',
+      keepalive: true,
+      headers: { apikey: anonKey, Authorization: `Bearer ${token}`, Prefer: 'return=minimal' },
+    },
+  };
+}
+
+/** Sends one write that survives the page. Each returns false when it could not even be started. */
 export interface KeepaliveWriter {
   upsert(table: string, onConflict: string, row: object): boolean;
+  remove(table: string, column: string, value: string): boolean;
 }
 
 export interface KeepaliveDeps {
@@ -53,17 +66,17 @@ export function createKeepaliveWriter(client: SupabaseClient, deps: KeepaliveDep
     token ??= data.session?.access_token ?? null;
   }, () => undefined);
   const send = deps.fetcher ?? ((input, init) => fetch(input, init));
+  const start = (request: KeepaliveRequest): boolean => {
+    try {
+      void send(request.url, request.init).catch(() => undefined);
+      return true;
+    } catch {
+      return false;
+    }
+  };
   return {
-    upsert(table, onConflict, row) {
-      if (!token) return false;
-      const request = buildKeepaliveUpsert(deps.baseUrl, deps.anonKey, token, table, onConflict, row);
-      try {
-        void send(request.url, request.init).catch(() => undefined);
-        return true;
-      } catch {
-        return false;
-      }
-    },
+    upsert: (table, onConflict, row) => (token ? start(buildKeepaliveUpsert(deps.baseUrl, deps.anonKey, token, table, onConflict, row)) : false),
+    remove: (table, column, value) => (token ? start(buildKeepaliveDelete(deps.baseUrl, deps.anonKey, token, table, column, value)) : false),
   };
 }
 

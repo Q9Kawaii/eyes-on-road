@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { buildKeepaliveUpsert, createKeepaliveWriter } from './keepalive';
+import { buildKeepaliveDelete, buildKeepaliveUpsert, createKeepaliveWriter } from './keepalive';
 
 function fakeClient(token: string | null) {
   let listener: ((event: string, session: { access_token: string } | null) => void) | null = null;
@@ -24,6 +24,15 @@ describe('buildKeepaliveUpsert', () => {
     expect(r.init.method).toBe('POST');
     expect(r.init.headers).toMatchObject({ apikey: 'anon', Authorization: 'Bearer tok', Prefer: 'resolution=merge-duplicates,return=minimal' });
     expect(r.init.body).toBe('{"driver_id":"d"}');
+  });
+});
+
+describe('buildKeepaliveDelete', () => {
+  it('builds a keepalive delete filtered by one column', () => {
+    const r = buildKeepaliveDelete('https://x.supabase.co', 'anon', 'tok', 'live_pictures', 'driver_id', 'a b');
+    expect(r.url).toBe('https://x.supabase.co/rest/v1/live_pictures?driver_id=eq.a%20b');
+    expect(r.init).toMatchObject({ method: 'DELETE', keepalive: true });
+    expect(r.init.headers).toMatchObject({ Authorization: 'Bearer tok' });
   });
 });
 
@@ -51,6 +60,16 @@ describe('createKeepaliveWriter', () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(writer?.upsert('t', 'k', {})).toBe(true);
+  });
+
+  it('removes rows only once a token is known', () => {
+    const fetcher = vi.fn(async () => new Response(null, { status: 204 }));
+    const f = fakeClient(null);
+    const writer = createKeepaliveWriter(f.client, { baseUrl: 'https://x.supabase.co', anonKey: 'anon', fetcher });
+    expect(writer?.remove('live_pictures', 'driver_id', 'd')).toBe(false);
+    f.emit('t');
+    expect(writer?.remove('live_pictures', 'driver_id', 'd')).toBe(true);
+    expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
   it('does not throw when the request rejects', async () => {

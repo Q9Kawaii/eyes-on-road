@@ -13,6 +13,8 @@ import { Outbox } from '../sync/outbox';
 import { createSupabaseSink } from '../sync/remote';
 import { createLiveStatusSink } from '../sync/liveStatusSink';
 import { createKeepaliveWriter } from '../sync/keepalive';
+import { createLivePictureSink } from '../sync/livePictureSink';
+import type { LivePictureSink } from './livePictures';
 import type { LivePushConfig } from './livePublisher';
 import { getSupabase } from '../sync/supabase';
 import type { Baseline } from '../detection/types';
@@ -53,6 +55,13 @@ export interface AppContext {
   syncEnabled(): boolean;
   /** Where a session publishes its live status, or null without a backend or a signed in driver. */
   livePush(): LivePushConfig | null;
+  /** Where a trip sends live pictures (when the employer allows it), or null without a backend or a signed in driver. */
+  livePictures(): LivePictureConfig | null;
+}
+
+export interface LivePictureConfig {
+  sink: LivePictureSink;
+  identity: () => { driverId: string; companyId: string } | null;
 }
 
 const ALERT_SETTINGS_TIMEOUT_MS = 3000;
@@ -155,6 +164,11 @@ export function createContext(router: Router): AppContext {
       store.set({ baseline: (await lookupBaseline()).baseline, baselineOutdated: false });
     },
     async signOut() {
+      // A picture still stored for this driver goes before the session does. Best effort and never held up for long.
+      const { userId } = auth.state;
+      if (client && userId && navigator.onLine) {
+        await withTimeout(createLivePictureSink(client).remove(userId).then(() => undefined), ALERT_SETTINGS_TIMEOUT_MS);
+      }
       await outbox?.clear();
       await auth.signOut();
     },
@@ -171,6 +185,16 @@ export function createContext(router: Router): AppContext {
       if (!client || !isDriverSession(auth.state)) return null;
       return {
         sink: createLiveStatusSink(client, keepalive),
+        identity: () => {
+          const { userId, companyId } = auth.state;
+          return userId && companyId && isDriverSession(auth.state) ? { driverId: userId, companyId } : null;
+        },
+      };
+    },
+    livePictures: () => {
+      if (!client || !isDriverSession(auth.state)) return null;
+      return {
+        sink: createLivePictureSink(client, keepalive),
         identity: () => {
           const { userId, companyId } = auth.state;
           return userId && companyId && isDriverSession(auth.state) ? { driverId: userId, companyId } : null;
