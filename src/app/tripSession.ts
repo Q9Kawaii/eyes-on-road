@@ -13,6 +13,7 @@ import type { Baseline, DetectionEvent, DetectionEventType, EngineStatus } from 
 import { clearBackgroundNotification, notifyBackgrounded } from '../platform/notifications';
 import { BatteryMonitor, type BatteryInfo } from '../platform/battery';
 import { AdaptiveQuality } from '../platform/performance';
+import { classifyHide, type HideCause } from '../platform/hideCause';
 import { VisibilityMonitor } from '../platform/visibility';
 import { WakeLockManager } from '../platform/wakeLock';
 import { MotionFeed, motionUsable } from '../sensors/motion';
@@ -23,7 +24,11 @@ import type { AppSettings, TripRecord } from '../storage/db';
 import { saveMinutes } from '../storage/minutes';
 import { listEventsForTrip, saveEvent, saveTrip } from '../storage/trips';
 import { getFaceDelegate } from '../vision/delegate';
+import { CallInference, callMetrics, hiddenTogetherWithAudio, type CallSignal, type CallTransition } from './callInference';
 import { ConnectivityTracker, type OfflinePeriod } from './connectivity';
+import type { LivePictureConfig } from './context';
+import { createFrameCapture, LivePictureSender } from './livePictures';
+import { NetworkHistory, offlineMetrics, readConnection, type ConnectionLike } from './offlineReason';
 import { storeCarriedEvidence } from './carryOver';
 import { flagFalseAlarm } from './feedback';
 import { LivePublisher, type LivePushConfig } from './livePublisher';
@@ -49,6 +54,10 @@ export interface HudState {
   offline: boolean;
   /** Latest past versus present comparison, refreshed once a minute. Null before the first minute is complete. */
   comparison: FatigueComparison | null;
+  /** The screen could not be held awake after several attempts: the driver has to change phone settings. */
+  screenAtRisk: boolean;
+  /** Live pictures are being shared with the employer. */
+  sharingPictures: boolean;
 }
 
 export interface TripSessionDeps {
@@ -65,12 +74,15 @@ export interface TripSessionDeps {
   live?: LivePushConfig | null;
   /** The signed in driver. Trip fatigue is carried over and minutes are sent for this driver only. */
   driverId?: string | null;
+  /** Where to send live pictures. Pictures are sent only while `livePictures` is on in the alert settings. */
+  livePictures?: LivePictureConfig | null;
   /** Trip fatigue evidence carried over from the driver's earlier trip, already decayed for the time off. */
   carriedEvidence?: number;
 }
 
 const HUD_INTERVAL_MS = 500;
 const HEARTBEAT_MS = 60_000;
+const PICTURE_TICK_MS = 1000;
 const IDLE_STATUS: EngineStatus = { state: 'ok', fatigueScore: 0, tripFatigue: 0, perclos: 0, blinkRate: 0, lastEvent: null };
 
 /** Runs one trip: detection, alerts, persistence and platform safeguards. */
@@ -118,6 +130,38 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
   private readonly minuteLog: TrendMinute[] = [];
   private comparison: FatigueComparison | null = null;
   private readonly minuteSaves: Promise<void>[] = [];
+  // Possible phone call: signals are combined by CallInference; the event is open while a call is suspected.
+  private readonly calls = new CallInference();
+  private callEvent: DetectionEvent | null = null;
+  private cameraMuted = false;
+  private audioRunning = true;
+  private lastAudioInterruptionAt: number | null = null;
+  // Page hide bookkeeping, for the TAMPER_APP_HIDDEN metrics and the hidden-with-audio call signal.
+  private hiddenAt: number | null = null;
+  private hideInfo: { wakeLock: boolean; cause: HideCause } | null = null;
+  private readonly history = new NetworkHistory();
+  private pictures: LivePictureSender | null = null;
+  private pictureTimer: ReturnType<typeof setInterval> | null = null;
+  /** The page is closing for good: the live state reads 'closed' until it comes back. */
+  private closedSent = false;
+  private connection: (ConnectionLike & EventTarget) | null = null;
+  private readonly onConnectionChange = (): void => this.sampleNetwork(true);
+  private readonly onPageHide = (event: PageTransitionEvent): void => {
+    if (!this.running) return;
+    if (event.persisted) {
+      // The page may come back from the back-forward cache, so this is a pause and not a close.
+      void this.publisher?.sendNow('background', true);
+      return;
+    }
+    this.closedSent = true;
+    void this.publisher?.sendNow('closed', true);
+    this.pictures?.dropOnClose();
+  };
+  private readonly onPageShow = (): void => {
+    if (!this.running) return;
+    this.closedSent = false;
+    void this.publisher?.sendNow(this.liveState(), true);
+  };
 
   constructor(private readonly deps: TripSessionDeps) {
     super();
@@ -146,7 +190,7 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
       this.publish();
     });
     this.visibility = new VisibilityMonitor({
-      onHidden: () => void notifyBackgrounded(),
+      onHidden: (at, blurAgoMs) => this.handleHidden(at, blurAgoMs),
       onVisible: (at, hiddenMs) => this.handleReturn(at, hiddenMs),
     });
   }
@@ -174,6 +218,11 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
     });
     window.addEventListener('online', this.onBrowserOnline);
     window.addEventListener('offline', this.onBrowserOffline);
+    window.addEventListener('pagehide', this.onPageHide);
+    window.addEventListener('pageshow', this.onPageShow);
+    this.connection = (navigator as Navigator & { connection?: ConnectionLike & EventTarget }).connection ?? null;
+    this.connection?.addEventListener?.('change', this.onConnectionChange);
+    this.sampleNetwork(true);
 
     await this.saveProvisional();
     this.wakeLock.request().catch(() => undefined);
@@ -200,14 +249,20 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
       this.quality.setBattery(info, performance.now());
     });
     this.startLivePublishing();
+    this.startLivePictures();
     this.unsubscribers.push(
       runtime.camera.on('state', (state) => this.handleCameraState(state)),
       runtime.camera.on('unrecovered', () => this.handleCameraLost()),
+      runtime.camera.on('muted', (muted) => this.handleCameraMuted(muted)),
+      this.deps.alarm.onAudioState((state) => this.handleAudioState(state)),
     );
 
     this.startMountDetection();
     this.hudTimer = setInterval(() => {
-      this.mount.tick(performance.now());
+      const now = performance.now();
+      this.mount.tick(now);
+      this.applyCall(this.calls.tick(now));
+      this.sampleNetwork(false);
       this.publish();
     }, HUD_INTERVAL_MS);
     this.heartbeatTimer = setInterval(() => void this.heartbeat(), HEARTBEAT_MS);
@@ -240,6 +295,12 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
       if (this.mountMode === 'active') this.handleMountTransition(this.mount.captureReference(performance.now()));
     }
     if (this.running) this.pipeline?.start();
+    this.publish();
+  }
+
+  /** Turns live pictures on or off, for example when the employer changes the setting during the trip. */
+  setLivePictures(enabled: boolean): void {
+    this.pictures?.setEnabled(enabled);
     this.publish();
   }
 
@@ -299,6 +360,14 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
     this.publisher = null;
     window.removeEventListener('online', this.onBrowserOnline);
     window.removeEventListener('offline', this.onBrowserOffline);
+    window.removeEventListener('pagehide', this.onPageHide);
+    window.removeEventListener('pageshow', this.onPageShow);
+    this.connection?.removeEventListener?.('change', this.onConnectionChange);
+    if (this.pictureTimer) clearInterval(this.pictureTimer);
+    this.pictureTimer = null;
+    // The last picture is removed in the background; ending the trip never waits for the network.
+    void this.pictures?.stop();
+    this.pictures = null;
     this.motion?.stop();
     this.battery.stop();
     for (const unsubscribe of this.unsubscribers.splice(0)) unsubscribe();
@@ -312,6 +381,11 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
     for (const event of this.engine.finish(endPerf)) await this.persist(event);
     if (this.cameraLostEvent) {
       await this.persist({ ...this.cameraLostEvent, durationMs: Math.max(0, endPerf - (this.cameraLostAt ?? endPerf)) });
+    }
+    const callEnd = this.calls.finish(endPerf);
+    if (callEnd?.kind === 'end' && this.callEvent) {
+      await this.persist({ ...this.callEvent, durationMs: callEnd.durationMs, metrics: callMetrics(callEnd.signals) });
+      this.callEvent = null;
     }
     if (this.mountEvent) await this.persist({ ...this.mountEvent, durationMs: Math.max(0, endPerf - this.mountStartedAt) });
     this.mountEvent = null;
@@ -352,31 +426,123 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
     this.publish();
   }
 
+  /**
+   * The page was hidden. Records why it probably was (a guess, see classifyHide) and what the screen lock did, then
+   * tells the dashboard at once: timers are throttled while hidden, so the next regular write may be far off.
+   */
+  private handleHidden(at: number, blurAgoMs: number | null): void {
+    void notifyBackgrounded();
+    if (!this.running) return;
+    const wakeLock = this.wakeLock.heldAtHide();
+    const cause = classifyHide({ wakeLockHeld: wakeLock, blurAgoMs });
+    this.hideInfo = { wakeLock, cause };
+    this.hiddenAt = at;
+    this.history.hide(at);
+    // Camera and audio signals are not trusted while hidden: browsers mute and suspend things on their own then.
+    this.applyCall(this.calls.clearAll(at));
+    // A full-screen call screen hides the page and takes the audio; a screen timing out does too, so that case is left out.
+    if (cause !== 'screen_off' && hiddenTogetherWithAudio(at, this.lastAudioInterruptionAt)) this.setCallSignal('hidden_with_audio', true);
+    void this.publisher?.sendNow('background', true);
+    this.publish();
+  }
+
   private handleReturn(at: number, hiddenMs: number): void {
     void clearBackgroundNotification();
     if (!this.running) return;
-    const event = this.engine.recordEvent('TAMPER_APP_HIDDEN', 1, at - hiddenMs, hiddenMs);
+    const info = this.hideInfo ?? { wakeLock: false, cause: 'unknown' as HideCause };
+    this.hideInfo = null;
+    this.hiddenAt = null;
+    this.history.show(at);
+    this.applyCall(this.calls.set('hidden_with_audio', false, at));
+    this.refreshCallSignals();
+    const event = this.engine.recordEvent('TAMPER_APP_HIDDEN', 1, at - hiddenMs, hiddenMs, { wakeLock: info.wakeLock ? 1 : 0, cause: info.cause });
     this.noteLive(event);
     void this.persist(event);
     this.resume = { hiddenMs };
+    void this.publisher?.sendNow(this.liveState(), true);
     this.publish();
+  }
+
+  // Possible phone call.
+
+  private setCallSignal(signal: CallSignal, on: boolean): void {
+    // A signal can only switch on while the page is visible: camera and audio behave oddly while hidden.
+    if (on && this.visibility.hidden && signal !== 'hidden_with_audio') return;
+    this.applyCall(this.calls.set(signal, on, performance.now()));
+  }
+
+  /** Re-reads the camera and audio state, for example when the page is visible again. */
+  private refreshCallSignals(): void {
+    const camera = this.deps.runtime.camera.state;
+    this.setCallSignal('camera_muted', this.cameraMuted);
+    this.setCallSignal('camera_ended', camera === 'reconnecting' || camera === 'failed');
+    this.setCallSignal('audio_interrupted', !this.audioRunning);
+  }
+
+  private handleCameraMuted(muted: boolean): void {
+    this.cameraMuted = muted;
+    this.setCallSignal('camera_muted', muted);
+  }
+
+  private handleAudioState(state: string): void {
+    const running = state === 'running';
+    this.audioRunning = running;
+    if (!running) this.lastAudioInterruptionAt = performance.now();
+    if (this.visibility.hidden) {
+      const cause = this.hideInfo?.cause;
+      if (!running && cause !== 'screen_off' && hiddenTogetherWithAudio(this.hiddenAt, this.lastAudioInterruptionAt)) this.setCallSignal('hidden_with_audio', true);
+      return;
+    }
+    this.setCallSignal('audio_interrupted', !running);
+  }
+
+  private applyCall(transition: CallTransition | null): void {
+    if (!transition || !this.running) return;
+    if (transition.kind === 'start') {
+      this.callEvent = this.engine.recordEvent('PHONE_CALL', 1, transition.at, 0, callMetrics(transition.signals));
+      this.noteLive(this.callEvent);
+      return;
+    }
+    const event = this.callEvent;
+    this.callEvent = null;
+    if (event) void this.persist({ ...event, durationMs: transition.durationMs, metrics: callMetrics(transition.signals) });
+  }
+
+  private sampleNetwork(force: boolean): void {
+    if (!navigator.onLine) return;
+    const battery = this.batteryInfo;
+    this.history.sample(
+      performance.now(),
+      {
+        ...readConnection(this.connection ?? undefined),
+        ...(battery ? { battery: battery.level, charging: battery.charging } : {}),
+        visible: !this.visibility.hidden,
+      },
+      force,
+    );
   }
 
   private handleCameraState(state: CameraState): void {
     if (state === 'reconnecting') this.cameraLostAt ??= performance.now();
     if (state === 'failed') this.handleCameraLost();
     if (state === 'active') this.finishCameraLoss();
+    this.setCallSignal('camera_ended', state === 'reconnecting' || state === 'failed');
     this.publish();
   }
 
-  /** The camera did not come back in time: record the event and sound the alarm. */
+  /**
+   * The camera did not come back in time: record the event and sound the alarm. While a possible phone call is
+   * suspected, the same cause is already recorded as PHONE_CALL, so the event is marked and the alarm stays quiet:
+   * one cause, one alert, and no siren in the middle of a call.
+   */
   private handleCameraLost(): void {
     if (!this.running || this.cameraLostEvent) return;
     const lostAt = this.cameraLostAt ?? performance.now();
     this.cameraLostAt = lostAt;
-    this.cameraLostEvent = this.engine.recordEvent('CAMERA_LOST', 2, lostAt);
+    const duringCall = this.calls.suspected;
+    this.cameraLostEvent = this.engine.recordEvent('CAMERA_LOST', 2, lostAt, 0, duringCall ? { duringCall: 1 } : {});
     this.noteLive(this.cameraLostEvent);
-    this.escalation.handleStart(this.cameraLostEvent);
+    if (!duringCall) this.escalation.handleStart(this.cameraLostEvent);
   }
 
   private finishCameraLoss(): void {
@@ -448,7 +614,7 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
       level: 0,
       startedAt: new Date(epochStart).toISOString(),
       durationMs: Math.round(period.durationMs),
-      metrics: { reason: period.reason },
+      metrics: offlineMetrics(period, this.history.assess(period)),
     };
     this.offlineSaves.push(this.persist(event));
   }
@@ -471,7 +637,26 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
     this.publisher.start();
   }
 
+  /** Live pictures are sent only when the employer allows it for this driver. The setting can change during the trip. */
+  private startLivePictures(): void {
+    const config = this.deps.livePictures;
+    if (!config) return;
+    const { video } = this.deps.runtime;
+    this.pictures = new LivePictureSender({
+      sink: config.sink,
+      identity: config.identity,
+      tripId: this.tripId,
+      capture: createFrameCapture(video, () => this.deps.runtime.camera.state === 'active'),
+      isOnline: () => navigator.onLine,
+      isVisible: () => !this.visibility.hidden,
+    });
+    this.pictures.setEnabled(this.deps.settings.livePictures);
+    this.pictureTimer = setInterval(() => void this.pictures?.tick(), PICTURE_TICK_MS);
+  }
+
   private liveState(): LiveState {
+    if (this.closedSent) return 'closed';
+    if (this.visibility.hidden) return 'background';
     if (this.detectionPaused) return 'calibrating';
     const camera = this.deps.runtime.camera.state;
     return camera === 'reconnecting' || camera === 'failed' ? 'paused' : 'driving';
@@ -586,6 +771,8 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
       resume: this.resume,
       offline: this.tracker?.offline ?? false,
       comparison: this.comparison,
+      screenAtRisk: this.wakeLock.atRisk,
+      sharingPictures: this.pictures?.active ?? false,
     };
     this.lastHud = hud;
     this.emit('hud', hud);

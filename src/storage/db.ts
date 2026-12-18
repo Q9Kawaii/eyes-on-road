@@ -14,6 +14,8 @@ export interface AppSettings {
   /** Alarm and voice volume, 0 to 1. */
   volume: number;
   vibrationEnabled: boolean;
+  /** The employer lets low quality live pictures of the driver go to the dashboard during trips. Off until staff turn it on. */
+  livePictures: boolean;
   /** Chosen camera, or null for the default front camera. */
   cameraDeviceId: string | null;
   /** Theme of the drive screen. Every other screen stays light. */

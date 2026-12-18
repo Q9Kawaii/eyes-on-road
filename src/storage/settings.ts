@@ -6,6 +6,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   voiceEnabled: true,
   volume: 0.8,
   vibrationEnabled: true,
+  livePictures: false,
   cameraDeviceId: null,
   driveTheme: 'auto',
 };

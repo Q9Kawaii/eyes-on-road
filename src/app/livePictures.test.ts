@@ -148,7 +148,7 @@ describe('LivePictureSender', () => {
     s.at(1000);
     const first = s.sender.tick();
     s.at(1000 + PICTURE_INTERVAL_MS * 2);
-    await s.sender.tick();
+    void s.sender.tick();
     expect(s.rows).toHaveLength(1);
     release(true);
     await first;
@@ -186,5 +186,30 @@ describe('LivePictureSender', () => {
     await s.sender.tick();
     s.sender.dropOnClose();
     expect(s.removed).toEqual(['d1']);
+  });
+});
+
+describe('LivePictureSender stop while sending', () => {
+  it('waits for the picture that is on its way before removing', async () => {
+    const order: string[] = [];
+    let land: (ok: boolean) => void = () => undefined;
+    const sender = new LivePictureSender({
+      sink: {
+        upsert: () => new Promise<boolean>((resolve) => (land = (ok) => { order.push('upsert'); resolve(ok); })),
+        remove: () => { order.push('remove'); return Promise.resolve(true); },
+      },
+      identity: () => ({ driverId: 'd', companyId: 'c' }),
+      tripId: 't',
+      capture: () => jpeg(10),
+      isOnline: () => true,
+      isVisible: () => true,
+      now: () => 0,
+    });
+    sender.setEnabled(true);
+    void sender.tick();
+    const stopped = sender.stop();
+    land(true);
+    await stopped;
+    expect(order).toEqual(['upsert', 'remove']);
   });
 });

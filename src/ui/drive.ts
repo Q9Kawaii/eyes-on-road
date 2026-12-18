@@ -12,6 +12,8 @@ import { onLongPress } from './longPress';
 import { MonitorView } from './monitor/view';
 import type { ScreenFactory } from './screen';
 
+const SETTINGS_REFRESH_MS = 5 * 60_000;
+
 const STATE_TEXT: Record<DriverState, string> = { ok: 'OK', caution: 'CAUTION', danger: 'DANGER' };
 
 export const driveScreen: ScreenFactory = (ctx) => {
@@ -39,6 +41,13 @@ export const driveScreen: ScreenFactory = (ctx) => {
   const indicators = el('ul', { className: 'indicators', attrs: { 'aria-label': 'System status' } });
   const announcer = el('p', { className: 'visually-hidden', attrs: { role: 'status', 'aria-live': 'polite' } });
   const errorText = el('p', { className: 'error-text', attrs: { role: 'alert' } });
+  // Stays on screen while the screen cannot be held awake: a phone that turns its screen off stops the monitoring.
+  const screenWarning = el('section', { className: 'notice notice-warn drive-screen-warning', attrs: { role: 'alert', hidden: '' } },
+    el('h2', { text: 'The screen may turn off' }),
+    el('p', { text: 'The phone is not keeping the screen on, and monitoring stops when it turns off. Turn off battery saver, keep this app open and in front, and raise the screen timeout in the phone settings.' }),
+  );
+  // The driver is always told while pictures are being sent.
+  const pictureNotice = el('p', { className: 'notice drive-picture-notice', text: 'Live picture shared with your employer every 5 s', attrs: { role: 'status', hidden: '' } });
   const previewSlot = el('div', { className: 'drive-preview' });
 
   // Level 1 and 2: a banner that never blocks the screen.
@@ -104,7 +113,7 @@ export const driveScreen: ScreenFactory = (ctx) => {
   cleanups.push(onLongPress(stopButton, () => void stopTrip()));
 
   const element = el('main', { className: 'drive drive-ok' },
-    el('header', { className: 'drive-top' }, indicators),
+    el('header', { className: 'drive-top' }, indicators, screenWarning, pictureNotice),
     el('section', { className: 'drive-center' }, ring, scoreCaption, tripLine, tripNote, elapsed),
     previewSlot,
     errorText,
@@ -289,6 +298,8 @@ export const driveScreen: ScreenFactory = (ctx) => {
     const { online, pendingSync, account } = ctx.store.state;
     if (hud.wakeLock === 'held') items.push(['Screen awake', 'ok']);
     else items.push([hud.wakeLock === 'unsupported' ? 'Screen may turn off' : 'Screen lock lost', 'warn']);
+    setHidden(screenWarning, !hud.screenAtRisk);
+    setHidden(pictureNotice, !hud.sharingPictures);
     if (hud.offline) items.push(['Offline: live view unavailable', 'warn']);
     else if (!online) items.push(['Offline', 'warn']);
     if (account.signedIn && pendingSync > 0) items.push([`${pendingSync} waiting to sync`, 'warn']);
@@ -355,6 +366,7 @@ export const driveScreen: ScreenFactory = (ctx) => {
       flash: ctx.flash,
       outbox: ctx.syncEnabled() ? ctx.outbox : null,
       live: ctx.livePush(),
+      livePictures: ctx.livePictures(),
       driverId,
       carriedEvidence,
       settings,
@@ -373,9 +385,16 @@ export const driveScreen: ScreenFactory = (ctx) => {
   };
   void begin();
 
-  // Connection and sync indicators change independently of the engine.
-  const unsubscribe = ctx.store.subscribe(() => session?.refresh());
+  // Connection and sync indicators change independently of the engine, and so can the employer's picture setting.
+  const unsubscribe = ctx.store.subscribe((state) => {
+    session?.setLivePictures(state.settings.livePictures);
+    session?.refresh();
+  });
   cleanups.push(unsubscribe);
+  // The employer may switch live pictures on or off during a trip, so the setting is read again now and then.
+  void ctx.refreshAlertSettings();
+  const settingsTimer = setInterval(() => void ctx.refreshAlertSettings(), SETTINGS_REFRESH_MS);
+  cleanups.push(() => clearInterval(settingsTimer));
 
   return {
     element,

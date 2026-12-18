@@ -80,6 +80,7 @@ export interface LivePictureSenderOptions {
 export class LivePictureSender {
   private enabled = false;
   private inFlight = false;
+  private pending: Promise<void> | null = null;
   private lastAt: number | null = null;
   private sent = false;
   private readonly now: () => number;
@@ -99,8 +100,23 @@ export class LivePictureSender {
     if (!enabled) void this.clear();
   }
 
+  /** Resolves when a picture that is being sent has landed. */
+  settled(): Promise<void> {
+    return this.pending ?? Promise.resolve();
+  }
+
   /** Call regularly (about once a second). Takes and sends a picture when it is due. */
-  async tick(): Promise<void> {
+  tick(): Promise<void> {
+    if (this.pending) return this.pending;
+    const run = this.send().finally(() => {
+      if (this.pending === run) this.pending = null;
+    });
+    // Only a send that really started is kept, so stop() can wait for it before removing the picture.
+    if (this.inFlight) this.pending = run;
+    return run;
+  }
+
+  private async send(): Promise<void> {
     const t = this.now();
     if (!shouldSend({ enabled: this.enabled, online: this.options.isOnline(), visible: this.options.isVisible(), inFlight: this.inFlight, now: t, lastAt: this.lastAt })) return;
     const identity = this.options.identity();
@@ -142,9 +158,29 @@ export class LivePictureSender {
   }
 
   private async clear(): Promise<void> {
+    // A picture still on its way must land first, or it would outlive the removal.
+    await this.settled();
     const identity = this.options.identity();
     if (!identity || !this.sent) return;
     this.sent = false;
     await this.options.sink.remove(identity.driverId);
   }
+}
+
+/** Draws the current camera frame at picture size and encodes it. Null while the camera has no frame to give. */
+export function createFrameCapture(video: HTMLVideoElement, cameraActive: () => boolean): () => string | null {
+  let canvas: HTMLCanvasElement | null = null;
+  return () => {
+    if (!cameraActive() || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || video.videoWidth === 0) return null;
+    if (!canvas) {
+      canvas = document.createElement('canvas');
+      canvas.width = PICTURE_WIDTH;
+      canvas.height = PICTURE_HEIGHT;
+    }
+    const context = canvas.getContext('2d');
+    if (!context) return null;
+    context.drawImage(video, 0, 0, PICTURE_WIDTH, PICTURE_HEIGHT);
+    const target = canvas;
+    return encodeWithinLimit((quality) => target.toDataURL('image/jpeg', quality));
+  };
 }

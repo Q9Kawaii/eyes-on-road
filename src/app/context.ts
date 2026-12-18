@@ -170,6 +170,8 @@ export function createContext(router: Router): AppContext {
         await withTimeout(createLivePictureSink(client).remove(userId).then(() => undefined), ALERT_SETTINGS_TIMEOUT_MS);
       }
       await outbox?.clear();
+      // The next driver on this phone must not inherit the setting.
+      store.set({ settings: await saveSettings({ livePictures: false }) });
       await auth.signOut();
     },
     async resetBaseline() {

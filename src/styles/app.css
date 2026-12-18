@@ -612,6 +612,18 @@ progress {
   background: var(--color-danger-soft);
 }
 
+.drive-top {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.drive-screen-warning,
+.drive-picture-notice {
+  margin: 0;
+  padding: var(--space-3);
+  font-size: var(--text-sm);
+}
+
 .indicators {
   display: flex;
   flex-wrap: wrap;
