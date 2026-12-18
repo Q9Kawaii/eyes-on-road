@@ -30,6 +30,22 @@ export class Alarm {
   private nextAt = 0;
   private step = 0;
 
+  private readonly stateListeners = new Set<(state: string) => void>();
+
+  /**
+   * Follows the audio context state ('running', 'suspended' or, on iOS, 'interrupted'). A call or another app taking
+   * the audio shows up here. Returns the function that stops listening.
+   */
+  onAudioState(listener: (state: string) => void): () => void {
+    this.stateListeners.add(listener);
+    return () => this.stateListeners.delete(listener);
+  }
+
+  /** The audio context state, or null before it exists. */
+  get audioState(): string | null {
+    return this.context?.state ?? null;
+  }
+
   /** Creates or resumes the audio context. Call from a click or touch handler. */
   async unlock(): Promise<boolean> {
     const Ctor = getContextConstructor();
@@ -111,6 +127,7 @@ export class Alarm {
   }
 
   private readonly onStateChange = (): void => {
+    if (this.context) for (const listener of this.stateListeners) listener(this.context.state);
     // iOS may interrupt audio (calls, Siri). Try to continue the pattern.
     if (this.context && this.context.state !== 'running' && this.timer !== null) {
       void this.context.resume().catch(() => undefined);

@@ -11,6 +11,8 @@ export interface CameraEvents {
   error: CameraError;
   /** Emitted once when a lost camera has not recovered within the grace period. */
   unrecovered: undefined;
+  /** The video track reported mute or unmute. The browser or the system took the camera, or gave it back. */
+  muted: boolean;
 }
 
 export interface CameraOptions {
@@ -135,6 +137,8 @@ export class CameraManager extends Emitter<CameraEvents> {
     this.clearTimers();
     const track = stream.getVideoTracks()[0];
     track?.addEventListener('ended', this.handleTrackEnded);
+    track?.addEventListener('mute', this.handleMute);
+    track?.addEventListener('unmute', this.handleUnmute);
     this.setState('active');
     this.emit('stream', stream);
     void this.refreshActiveDevice(track);
@@ -150,6 +154,8 @@ export class CameraManager extends Emitter<CameraEvents> {
     if (!this.stream) return;
     for (const track of this.stream.getTracks()) {
       track.removeEventListener('ended', this.handleTrackEnded);
+      track.removeEventListener('mute', this.handleMute);
+      track.removeEventListener('unmute', this.handleUnmute);
       track.stop();
     }
     this.stream = null;
@@ -158,6 +164,14 @@ export class CameraManager extends Emitter<CameraEvents> {
   private readonly handleTrackEnded = (): void => {
     if (!this.wanted) return;
     this.beginReconnect();
+  };
+
+  private readonly handleMute = (): void => {
+    if (this.wanted) this.emit('muted', true);
+  };
+
+  private readonly handleUnmute = (): void => {
+    if (this.wanted) this.emit('muted', false);
   };
 
   private readonly handleDeviceChange = (): void => {

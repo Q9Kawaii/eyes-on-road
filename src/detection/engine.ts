@@ -310,7 +310,7 @@ export class DetectionEngine {
     level: AlertLevel,
     t: number,
     durationMs = 0,
-    metrics: Record<string, number> = {},
+    metrics: Record<string, number | string> = {},
   ): DetectionEvent {
     this.epochOffsetMs ??= Date.now() - t;
     const event = this.createEvent(type, level, t, metrics);
@@ -567,7 +567,7 @@ export class DetectionEngine {
     type: DetectionEventType,
     level: AlertLevel,
     t: number,
-    metrics: Record<string, number>,
+    metrics: Record<string, number | string>,
   ): DetectionEvent {
     return {
       id: this.createId(),
