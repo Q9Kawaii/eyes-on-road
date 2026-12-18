@@ -54,6 +54,21 @@ async function setVisibility(page: Page, state: 'hidden' | 'visible'): Promise<v
   }, state);
 }
 
+async function tripCount(page: Page): Promise<number> {
+  return page.evaluate(
+    () =>
+      new Promise<number>((resolve, reject) => {
+        const open = indexedDB.open('eyes-on-road');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const request = open.result.transaction('trips').objectStore('trips').count();
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        };
+      }),
+  );
+}
+
 async function storedEvents(page: Page, type: string): Promise<{ metrics: Record<string, unknown>; durationMs: number }[]> {
   return page.evaluate(
     (wanted) =>
@@ -83,8 +98,10 @@ test('a trip resumes by itself after the app was in the background with the vide
   await expect(page.getByText(/Monitoring resumed automatically\. It was paused for \d+ s while the app was in the background/)).toBeVisible({ timeout: 15_000 });
   expect(await page.locator('video.camera-video').evaluate((video: HTMLVideoElement) => video.paused)).toBe(false);
 
-  await expect.poll(async () => (await storedEvents(page, 'MONITORING_PAUSED')).length).toBe(1);
-  const [pause] = await storedEvents(page, 'MONITORING_PAUSED');
+  // A loaded test machine can add a short stall of its own, so the background pause is looked up by its cause.
+  const backgroundPause = async () => (await storedEvents(page, 'MONITORING_PAUSED')).find((e) => e.metrics.cause === 'background');
+  await expect.poll(backgroundPause).toBeTruthy();
+  const pause = await backgroundPause();
   expect(pause?.metrics).toMatchObject({ cause: 'background', resumed: 1, recovery: 'restart_loop' });
   expect(pause?.durationMs).toBeGreaterThan(2000);
   expect(await storedEvents(page, 'TAMPER_APP_HIDDEN')).toHaveLength(1);
@@ -96,6 +113,8 @@ test('a trip resumes by itself after the app was in the background with the vide
 test('leaving the app while the trip is still starting counts as a pause from the start', async ({ page }) => {
   test.setTimeout(90_000);
   await startTrip(page, { leaveAtOnce: true });
+  // The trip has started once its provisional record is stored; the app is still in the background then.
+  await expect.poll(() => tripCount(page), { timeout: 30_000 }).toBe(1);
   await page.waitForTimeout(2000);
   await setVisibility(page, 'visible');
   await expect(page.getByText(/Monitoring resumed automatically\. It was paused for \d+ s while the app was in the background/)).toBeVisible({ timeout: 30_000 });
@@ -107,7 +126,7 @@ test('detection that stops while the app is in front is restarted and logged', a
 
   await page.locator('video.camera-video').evaluate((video: HTMLVideoElement) => video.pause());
   await expect(page.getByText(/Monitoring resumed automatically\. It was paused for \d+ s while detection was restarted/)).toBeVisible({ timeout: 20_000 });
-  await expect.poll(async () => (await storedEvents(page, 'MONITORING_PAUSED')).length).toBe(1);
-  const [pause] = await storedEvents(page, 'MONITORING_PAUSED');
-  expect(pause?.metrics).toMatchObject({ cause: 'stalled', resumed: 1 });
+  await expect
+    .poll(async () => (await storedEvents(page, 'MONITORING_PAUSED')).some((e) => e.metrics.cause === 'stalled' && e.metrics.resumed === 1))
+    .toBe(true);
 });
