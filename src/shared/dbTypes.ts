@@ -86,6 +86,8 @@ export const EVENT_TYPES: readonly DetectionEventType[] = [
   'DEVICE_REMOVED',
   'LOOKING_AT_PHONE',
   'OFFLINE',
+  'PHONE_CALL',
+  'APP_CLOSED',
 ];
 
 /** Alert settings a company's staff set for one driver. No row means the defaults apply. */
@@ -95,6 +97,18 @@ export interface DbDriverAlertSettings {
   voice_enabled: boolean;
   volume: number;
   vibration_enabled: boolean;
+  /** Staff allow low-quality live pictures of this driver on the dashboard. Off by default. */
+  live_pictures: boolean;
   updated_at: string;
   updated_by: string | null;
+}
+
+/** Row of public.live_pictures: the latest low-quality picture of a driver on a trip, when staff allow it. */
+export interface DbLivePicture {
+  driver_id: string;
+  company_id: string;
+  trip_id: string | null;
+  /** JPEG data URL, about 160 x 120 pixels. */
+  image: string;
+  taken_at: string;
 }

@@ -3,7 +3,7 @@ import { rowFromSettings, settingsFromRow, type AlertSettings } from '../shared/
 import type { DbDriverAlertSettings } from '../shared/dbTypes';
 import { getSupabase } from './supabase';
 
-const COLUMNS = 'driver_id, sensitivity, voice_enabled, volume, vibration_enabled, updated_at, updated_by';
+const COLUMNS = 'driver_id, sensitivity, voice_enabled, volume, vibration_enabled, live_pictures, updated_at, updated_by';
 
 /** Alert settings of one driver together with who changed them last. Both are null for a driver without a row. */
 export interface StoredAlertSettings {

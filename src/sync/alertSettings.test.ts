@@ -17,7 +17,7 @@ describe('AlertSettingsApi', () => {
     const result = await new AlertSettingsApi(client).load('d1');
     expect(eq).toHaveBeenCalledWith('driver_id', 'd1');
     expect(result).toEqual({
-      settings: { sensitivity: 'medium', voiceEnabled: true, volume: 0.8, vibrationEnabled: true },
+      settings: { sensitivity: 'medium', voiceEnabled: true, volume: 0.8, vibrationEnabled: true, livePictures: false },
       explicit: false,
       updatedAt: null,
       updatedBy: null,
@@ -28,7 +28,7 @@ describe('AlertSettingsApi', () => {
     const row = { driver_id: 'd1', sensitivity: 'high', voice_enabled: false, volume: 0.4, vibration_enabled: true, updated_at: '2026-03-01T10:00:00Z', updated_by: 'u1' };
     const { client } = fakeClient({ data: row, error: null });
     const result = await new AlertSettingsApi(client).load('d1');
-    expect(result.settings).toEqual({ sensitivity: 'high', voiceEnabled: false, volume: 0.4, vibrationEnabled: true });
+    expect(result.settings).toEqual({ sensitivity: 'high', voiceEnabled: false, volume: 0.4, vibrationEnabled: true, livePictures: false });
     expect(result).toMatchObject({ explicit: true, updatedAt: '2026-03-01T10:00:00Z', updatedBy: 'u1' });
   });
 
@@ -39,7 +39,7 @@ describe('AlertSettingsApi', () => {
 
   it('upserts with the author set', async () => {
     const { client, upsert } = fakeClient({ data: null, error: null });
-    const saved = await new AlertSettingsApi(client).save('d1', { sensitivity: 'low', voiceEnabled: true, volume: 0.6, vibrationEnabled: false }, 'staff');
+    const saved = await new AlertSettingsApi(client).save('d1', { sensitivity: 'low', voiceEnabled: true, volume: 0.6, vibrationEnabled: false, livePictures: false }, 'staff');
     expect(upsert).toHaveBeenCalledWith(expect.objectContaining({ driver_id: 'd1', sensitivity: 'low', volume: 0.6, updated_by: 'staff' }), { onConflict: 'driver_id' });
     expect(saved.updatedBy).toBe('staff');
   });

@@ -16,7 +16,9 @@ export type DetectionEventType =
   | 'CAMERA_LOST'
   | 'DEVICE_REMOVED'
   | 'LOOKING_AT_PHONE'
-  | 'OFFLINE';
+  | 'OFFLINE'
+  | 'PHONE_CALL'
+  | 'APP_CLOSED';
 
 export interface DetectionEvent {
   id: string;

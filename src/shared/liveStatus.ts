@@ -11,7 +11,8 @@ export const LIVE_RECENT_MS = 12 * 3_600_000;
 /** The status row must stay small: it is rewritten every couple of seconds. */
 export const LIVE_READINGS_MAX_BYTES = 2048;
 
-export type LiveState = 'driving' | 'calibrating' | 'paused' | 'ended';
+/** 'background': the app is hidden (screen off or another app). 'closed': the app was closed mid-trip. */
+export type LiveState = 'driving' | 'calibrating' | 'paused' | 'background' | 'closed' | 'ended';
 export type StandReading = 'mounted' | 'calibrating' | 'removed' | 'unavailable' | 'off';
 
 export interface LiveEventBrief {

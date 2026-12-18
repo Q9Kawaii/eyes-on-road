@@ -9,7 +9,7 @@ import { backLink, emptyState, notice, pageHead } from '../ui/components';
 import { typeChip } from '../ui/eventsTable';
 import { LiveCards } from '../ui/liveCards';
 
-const STATE_TEXT: Record<LiveState, string> = { driving: 'Driving', calibrating: 'Calibrating', paused: 'Paused', ended: 'Ended' };
+const STATE_TEXT: Record<LiveState, string> = { driving: 'Driving', calibrating: 'Calibrating', paused: 'Paused', background: 'App in background', closed: 'App closed', ended: 'Ended' };
 const MAX_ALERT_CHIPS = 4;
 
 /** Driver names by id. Falls back to a generic label when the member list cannot be read. */

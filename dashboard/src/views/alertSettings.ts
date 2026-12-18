@@ -90,6 +90,7 @@ export function alertSettingsCard(ctx: DashContext, driverId: string, driverName
         voiceEnabled: voice.checked,
         volume: clampVolume(Number(volume.value)),
         vibrationEnabled: vibration.checked,
+        livePictures: stored.settings.livePictures,
       };
       save.disabled = true;
       ctx.alertSettings.save(driverId, next, userId).then(
