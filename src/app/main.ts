@@ -15,6 +15,7 @@ import { settingsScreen } from '../ui/settings';
 import { setupScreen } from '../ui/setup';
 import { summaryScreen } from '../ui/summary';
 import { startInstallTracking } from '../platform/install';
+import { appUpdater } from '../platform/updater';
 import { holdScreenAwake } from '../platform/wakeLock';
 import { getDb, onDbBlocked } from '../storage/db';
 import { hasValidConsent } from '../storage/settings';
@@ -101,10 +102,12 @@ function start(root: HTMLElement): void {
   applyUpdate = registerSW({
     onOfflineReady: () => ctx.store.set({ offlineReady: true }),
     onNeedRefresh: () => {
+      appUpdater.markNeedRefresh();
       updatePending = true;
       applyUpdateIfSafe();
     },
     onRegisteredSW: (_url, registration) => {
+      appUpdater.setRegistration(registration);
       if (!registration) return;
       const check = () => void registration.update().catch(() => undefined);
       setInterval(check, UPDATE_CHECK_INTERVAL_MS);
@@ -113,6 +116,8 @@ function start(root: HTMLElement): void {
       });
     },
   });
+
+  appUpdater.setApply(applyUpdate);
 
   // Signing in or out, or losing the right to use the app, moves the driver to the matching screen at once.
   ctx.store.subscribe((state, previous) => {

@@ -3,7 +3,9 @@ import type { DriveTheme } from '../storage/db';
 import { describeAlertSettings } from '../shared/alertSettings';
 import { describeCalibration } from '../shared/relativeTime';
 import { deleteAllLocalData, downloadLocalData } from '../storage/dataExport';
+import { APP_VERSION } from '../shared/version';
 import { button, clear, el, field } from './dom';
+import { createUpdateControl } from './updateControl';
 import { page, type ScreenFactory } from './screen';
 
 const DRIVE_THEME_OPTIONS: readonly { value: DriveTheme; label: string }[] = [
@@ -105,6 +107,12 @@ export const settingsScreen: ScreenFactory = (ctx) => {
       button('Recalibrate now', () => ctx.navigate({ name: 'setup', param: 'recalibrate' }), 'button-secondary'),
       clearCalibrationButton,
       calibrationConfirm,
+    ),
+    el('section', { className: 'card stack' },
+      el('h2', { text: 'App version' }),
+      el('p', { text: APP_VERSION, className: 'app-version' }),
+      createUpdateControl({ repair: true, offline: () => !ctx.store.state.online }).element,
+      el('p', { className: 'field-hint', text: 'Use these if the app does not update by itself. Updates are never applied during a trip.' }),
     ),
     el('section', { className: 'card stack' },
       el('h2', { text: 'Your data' }),

@@ -4,6 +4,7 @@ import { getInstallState, onInstallChange, promptInstall, selectInstructions } f
 import { button, el } from './dom';
 import { icon } from './icons';
 import { APP_VERSION } from '../shared/version';
+import { createUpdateControl } from './updateControl';
 
 function appUrl(): string {
   return `${location.origin}/`;
@@ -96,6 +97,7 @@ export function appFooter(): HTMLElement {
     { className: 'app-footer' },
     el('p', { className: 'app-footer-note', text: 'EyesOnRoad is an assistive tool.' }),
     el('p', { className: 'app-version', text: APP_VERSION }),
+    createUpdateControl({ repair: false, offline: () => !navigator.onLine }).element,
     host,
   );
   installControl(host, footer);

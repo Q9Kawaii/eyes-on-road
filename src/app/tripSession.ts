@@ -14,6 +14,7 @@ import { clearBackgroundNotification, notifyBackgrounded } from '../platform/not
 import { BatteryMonitor, type BatteryInfo } from '../platform/battery';
 import { AdaptiveQuality } from '../platform/performance';
 import { classifyHide, type HideCause } from '../platform/hideCause';
+import { appUpdater } from '../platform/updater';
 import { VisibilityMonitor } from '../platform/visibility';
 import { WakeLockManager } from '../platform/wakeLock';
 import { MotionFeed, motionUsable } from '../sensors/motion';
@@ -210,6 +211,7 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
     this.startedPerf = performance.now();
     this.startedAtIso = new Date().toISOString();
     this.running = true;
+    appUpdater.setTripActive(true);
     this.minutes = new MinuteAggregator(this.startedPerf, Date.parse(this.startedAtIso));
     this.tracker = new ConnectivityTracker({
       online: navigator.onLine,
@@ -353,6 +355,7 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
   async stop(): Promise<TripRecord> {
     const endPerf = performance.now();
     this.running = false;
+    appUpdater.setTripActive(false);
     this.pipeline?.stop();
     this.visibility.stop();
     // Marks the driver as no longer live. The attempt runs on its own and never holds up ending the trip.
