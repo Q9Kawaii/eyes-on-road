@@ -48,6 +48,13 @@ export function alertSettingsCard(ctx: DashContext, driverId: string, driverName
     voice.checked = stored.settings.voiceEnabled;
     const vibration = el('input', { attrs: { type: 'checkbox', name: 'vibration' } });
     vibration.checked = stored.settings.vibrationEnabled;
+    const pictures = el('input', { attrs: { type: 'checkbox', name: 'livePictures', 'aria-describedby': 'live-pictures-hint' } });
+    pictures.checked = stored.settings.livePictures;
+    const picturesHint = el('span', {
+      className: 'field-hint',
+      text: 'Send a small, low-quality picture of the driver every 5 seconds during trips. Only the latest picture is kept and it is deleted when the trip ends. The driver is told on their screen.',
+      attrs: { id: 'live-pictures-hint' },
+    });
     const volume = el('input', { attrs: { type: 'range', name: 'volume', min: '0', max: '1', step: '0.05' } });
     volume.value = String(stored.settings.volume);
     const volumeLabel = el('span', { className: 'field-hint', text: `${Math.round(stored.settings.volume * 100)}%` });
@@ -64,6 +71,7 @@ export function alertSettingsCard(ctx: DashContext, driverId: string, driverName
       hint.textContent = SENSITIVITY_HINT[d.sensitivity];
       voice.checked = d.voiceEnabled;
       vibration.checked = d.vibrationEnabled;
+      pictures.checked = d.livePictures;
       volume.value = String(d.volume);
       volumeLabel.textContent = `${Math.round(d.volume * 100)}%`;
     }, 'button-secondary');
@@ -77,6 +85,8 @@ export function alertSettingsCard(ctx: DashContext, driverId: string, driverName
       field('Volume', volume),
       volumeLabel,
       el('label', { className: 'check-row' }, vibration, el('span', { text: 'Vibration' })),
+      el('label', { className: 'check-row' }, pictures, el('span', { text: 'Live pictures' })),
+      picturesHint,
       el('div', { className: 'toolbar' }, save, reset),
       output,
       lastChange,
@@ -90,7 +100,7 @@ export function alertSettingsCard(ctx: DashContext, driverId: string, driverName
         voiceEnabled: voice.checked,
         volume: clampVolume(Number(volume.value)),
         vibrationEnabled: vibration.checked,
-        livePictures: stored.settings.livePictures,
+        livePictures: pictures.checked,
       };
       save.disabled = true;
       ctx.alertSettings.save(driverId, next, userId).then(

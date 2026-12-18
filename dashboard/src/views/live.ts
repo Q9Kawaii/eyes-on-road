@@ -1,15 +1,17 @@
 import { el } from '../../../src/ui/dom';
-import { ageMs, classifyLive, formatAge, splitLive, type DbLiveStatus, type LiveState } from '../../../src/shared/liveStatus';
+import { ageMs, classifyLive, formatAge, splitLive, type DbLiveStatus } from '../../../src/shared/liveStatus';
 import { liveTrip, tripSummary } from '../analytics/liveTrip';
+import { isAway, recentLine, STATE_TEXT, stateLine, trackSince, type StateSince } from '../analytics/liveState';
 import { displayName } from '../analytics/metrics';
 import { canSeeFleet, type DashContext, type View, type ViewFactory } from '../context';
 import { LiveFeed } from '../data/liveFeed';
+import { PictureFeed } from '../data/livePictures';
 import { hrefFor } from '../router';
 import { backLink, emptyState, notice, pageHead } from '../ui/components';
 import { typeChip } from '../ui/eventsTable';
 import { LiveCards } from '../ui/liveCards';
+import { PictureView } from '../ui/livePicture';
 
-const STATE_TEXT: Record<LiveState, string> = { driving: 'Driving', calibrating: 'Calibrating', paused: 'Paused', background: 'App in background', closed: 'App closed', ended: 'Ended' };
 const MAX_ALERT_CHIPS = 4;
 
 /** Driver names by id. Falls back to a generic label when the member list cannot be read. */
@@ -34,6 +36,7 @@ interface RowRefs {
   note: HTMLElement;
   alerts: HTMLElement;
   state: HTMLElement;
+  picture: PictureView;
 }
 
 function row(driverId: string, name: string, kind: 'live' | 'recent'): RowRefs {
@@ -44,17 +47,18 @@ function row(driverId: string, name: string, kind: 'live' | 'recent'): RowRefs {
   const alerts = el('ul', { className: 'lv-chips', attrs: { 'aria-label': 'Open alerts' } });
   const state = el('span', { className: 'lv-meta' });
   const badge = kind === 'live' ? el('span', { className: 'badge badge-low', text: 'Live' }) : el('span', { className: 'badge badge-muted', text: 'Not live' });
+  const picture = new PictureView('small');
   const element = el(
     'li',
     { className: 'lv-row' },
-    el('a', { className: 'lv-name', text: name, attrs: { href: hrefFor({ name: 'liveDriver', param: driverId }) } }),
+    el('div', { className: 'lv-who' }, kind === 'live' ? picture.element : null, el('a', { className: 'lv-name', text: name, attrs: { href: hrefFor({ name: 'liveDriver', param: driverId }) } })),
     badge,
     state,
     age,
     kind === 'live' ? el('span', { className: 'lv-meta' }, fatigue, trip, alerts) : el('span'),
     note,
   );
-  return { element, age, fatigue, trip, note, alerts, state };
+  return { element, age, fatigue, trip, note, alerts, state, picture };
 }
 
 function setText(node: HTMLElement, text: string): void {
@@ -68,7 +72,7 @@ export const liveView: ViewFactory = (ctx) => {
   const liveBody = el('div');
   const recentBody = el('div');
   const element = el('div', {}, head, connection, liveBody, recentBody);
-  head.append(pageHead('Live', 'Drivers on the road right now. The phone sends detector readouts only: no video and no images.'));
+  head.append(pageHead('Live', 'Drivers on the road right now. The phone sends detector readouts. Optional live pictures are small stills, latest only.'));
 
   if (!canSeeFleet(ctx.access())) {
     element.append(notice('Fleet views need a manager role.', 'warn'));
@@ -77,6 +81,8 @@ export const liveView: ViewFactory = (ctx) => {
 
   let names = new Map<string, string>();
   const feed = new LiveFeed(ctx.liveSource());
+  const pictures = new PictureFeed(ctx.livePictureSource());
+  const since = new Map<string, StateSince>();
   const rows = new Map<string, RowRefs>();
   let layout = '';
 
@@ -87,6 +93,8 @@ export const liveView: ViewFactory = (ctx) => {
     setText(connection, connectionText(feed));
     if (!feed.ready) return;
     const { live, recent } = splitLive(feed.rows, now);
+    for (const item of feed.rows) since.set(item.driver_id, trackSince(since.get(item.driver_id), item.state, item.updated_at));
+    const sinceOf = (id: string): string | null => since.get(id)?.since ?? null;
     const key = [...live.map((r) => `l:${r.driver_id}`), ...recent.map((r) => `r:${r.driver_id}:${r.state}`), `n:${names.size}`].join('|');
     if (key !== layout) {
       layout = key;
@@ -106,7 +114,9 @@ export const liveView: ViewFactory = (ctx) => {
     for (const item of live) {
       const refs = rows.get(`live:${item.driver_id}`);
       if (!refs) continue;
-      setText(refs.state, STATE_TEXT[item.state]);
+      setText(refs.state, stateLine(item.state, sinceOf(item.driver_id)));
+      refs.state.dataset.away = String(isAway(item.state));
+      refs.picture.update(pictures.get(item.driver_id), now);
       setText(refs.age, formatAge(ageMs(item.updated_at, now)));
       setText(refs.fatigue, `Fatigue ${item.readings.fatigue ?? '--'}`);
       const trip = liveTrip(item.readings);
@@ -125,17 +135,19 @@ export const liveView: ViewFactory = (ctx) => {
     for (const item of recent) {
       const refs = rows.get(`recent:${item.driver_id}`);
       if (!refs) continue;
-      setText(refs.state, item.state === 'ended' ? 'Ended' : 'Lost contact');
+      setText(refs.state, recentLine(item.state, sinceOf(item.driver_id)));
       setText(refs.age, formatAge(ageMs(item.updated_at, now)));
     }
   };
 
   const stop = feed.onChange(render);
+  const stopPictures = pictures.onChange(render);
   void loadNames(ctx).then((loaded) => {
     names = loaded;
     render();
   });
   feed.start();
+  pictures.start();
   const timer = setInterval(render, 1000);
   render();
 
@@ -144,7 +156,9 @@ export const liveView: ViewFactory = (ctx) => {
     dispose: () => {
       clearInterval(timer);
       stop();
+      stopPictures();
       feed.dispose();
+      pictures.dispose();
     },
   };
 };
@@ -158,10 +172,11 @@ function clockTime(iso: string): string {
 export const liveDriverView: ViewFactory = (ctx, route): View => {
   const driverId = route.param ?? '';
   const status = el('span');
-  const heading = pageHead('Driver', 'Live readouts from the driver app. No video or images are sent.', status);
+  const heading = pageHead('Driver', 'Live readouts from the driver app. Optional live pictures are small stills, latest only.', status);
   const banner = el('p', { className: 'notice notice-warn lv-banner', attrs: { role: 'status', hidden: '' } });
   const connection = el('p', { className: 'lv-conn' });
   const cards = new LiveCards();
+  const picture = new PictureView('large', 'No picture yet. Live pictures are sent only when they are switched on for this driver in the alert settings.');
   const active = el('ul', { className: 'lv-chips', attrs: { 'aria-label': 'Open alerts' } });
   const events = el('ul', { className: 'lv-events', attrs: { 'aria-label': 'Recent events, newest first' } });
   const eventsEmpty = el('p', { className: 'fine-print', text: 'No events yet on this session.' });
@@ -172,6 +187,7 @@ export const liveDriverView: ViewFactory = (ctx, route): View => {
     heading,
     banner,
     connection,
+    el('section', { className: 'panel' }, el('h2', { text: 'Latest picture' }), ...picture.nodes, el('p', { className: 'fine-print', text: 'A small, low-quality still sent about every 5 seconds during the trip. Only the latest is kept and it is deleted when the trip ends.' })),
     el('section', { className: 'panel' }, el('h2', { text: 'Open alerts' }), active, el('p', { className: 'fine-print', text: 'Alerts appear here while they are active.' })),
     cards.element,
     el('section', { className: 'panel' }, el('h2', { text: 'Recent events' }), events, eventsEmpty),
@@ -182,6 +198,8 @@ export const liveDriverView: ViewFactory = (ctx, route): View => {
   }
 
   const feed = new LiveFeed(ctx.liveSource());
+  const pictures = new PictureFeed(ctx.livePictureSource());
+  let tracked: StateSince | undefined;
   let alertKey = '\u0000';
   let eventKey = '\u0000';
   let badgeKey = '';
@@ -204,9 +222,17 @@ export const liveDriverView: ViewFactory = (ctx, route): View => {
       return;
     }
     const now = Date.now();
+    tracked = trackSince(tracked, found.state, found.updated_at);
+    picture.update(pictures.get(driverId), now);
     const kind = classifyLive(found, now);
     const age = ageMs(found.updated_at, now);
-    if (kind === 'live') {
+    if (isAway(found.state) && kind !== 'ended') {
+      banner.hidden = false;
+      const line = stateLine(found.state, tracked.since);
+      const note = found.state === 'closed' ? 'The readings below are the last ones before it closed.' : 'The readings below are the last ones before it left the screen.';
+      setText(banner, kind === 'live' ? `${line}. ${note}` : `${line}. No update for ${formatAge(age).replace(' ago', '')}. ${note}`);
+      setBadge(`away:${found.state}:${kind}`, 'badge-medium', kind === 'live' ? STATE_TEXT[found.state] : `${STATE_TEXT[found.state]}, no update`);
+    } else if (kind === 'live') {
       banner.hidden = true;
       setBadge(`live:${found.state}`, 'badge-low', found.state === 'driving' ? 'Live' : `Live, ${STATE_TEXT[found.state].toLowerCase()}`);
     } else if (kind === 'stale') {
@@ -240,12 +266,14 @@ export const liveDriverView: ViewFactory = (ctx, route): View => {
   };
 
   const stop = feed.onChange(render);
+  const stopPictures = pictures.onChange(render);
   void loadNames(ctx).then((names) => {
     const heading1 = element.querySelector('h1');
     const name = names.get(driverId);
     if (heading1 && name) heading1.textContent = name;
   });
   feed.start();
+  pictures.start();
   const timer = setInterval(render, 1000);
   render();
 
@@ -254,7 +282,9 @@ export const liveDriverView: ViewFactory = (ctx, route): View => {
     dispose: () => {
       clearInterval(timer);
       stop();
+      stopPictures();
       feed.dispose();
+      pictures.dispose();
     },
   };
 };

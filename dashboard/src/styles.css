@@ -1692,3 +1692,62 @@ body {
     gap: var(--space-2);
   }
 }
+
+/* Live pictures */
+
+.lp {
+  position: relative;
+  margin: 0;
+}
+
+.lp-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-sunken);
+  object-fit: cover;
+  transition: opacity 0.2s;
+}
+
+.lp-small {
+  width: 64px;
+}
+
+.lp-large {
+  max-width: 20rem;
+}
+
+.lp[data-stale='true'] .lp-img {
+  opacity: 0.4;
+  filter: grayscale(1);
+}
+
+.lp-caption {
+  margin-top: var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  line-height: 1.3;
+}
+
+.lp[data-stale='true'] .lp-caption {
+  font-weight: 600;
+}
+
+.lp[hidden],
+.lp-empty[hidden] {
+  display: none;
+}
+
+.lv-who {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.lv-meta[data-away='true'] {
+  color: var(--color-text);
+  font-weight: 600;
+}

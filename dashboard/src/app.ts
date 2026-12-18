@@ -9,6 +9,7 @@ import { canSeeFleet, type DashContext, type Scope, type View, type ViewFactory 
 import { FleetApi, type CompanySummary } from './data/api';
 import { FleetData, type RangeDays } from './data/fleetData';
 import { createLiveSource } from './data/liveApi';
+import { createPictureSource } from './data/livePicturesApi';
 import { accessLabel } from './permissions';
 import { hrefFor, parseRoute, type DashRoute, type RouteName } from './router';
 import { notice, splash } from './ui/components';
@@ -69,7 +70,7 @@ function dashFooter(): HTMLElement {
         el('a', { text: 'Driver app', attrs: { href: '/' } }),
         el('a', { text: 'Security', attrs: { href: SECURITY_URL, target: '_blank', rel: 'noopener noreferrer' } }),
       ),
-      el('p', { className: 'dash-footer-note', text: "Video is analysed on the driver's phone and never uploaded." }),
+      el('p', { className: 'dash-footer-note', text: "Video is analysed on the driver's phone. Optional live pictures are small stills, latest only." }),
       el('p', { className: 'dash-footer-version', text: APP_VERSION }),
     ),
   );
@@ -144,6 +145,10 @@ export function startDashboard(root: HTMLElement): void {
       client
         ? createLiveSource(client, () => scope.companyId())
         : { fetch: () => Promise.reject(new Error('The dashboard is not connected to a backend.')), subscribe: () => () => undefined },
+    livePictureSource: () =>
+      client
+        ? createPictureSource(client, () => scope.companyId())
+        : { fetch: () => Promise.resolve([]), subscribe: () => () => undefined },
     scope,
     access: level,
     range: { get: () => days, set: (next) => { days = next; } },
