@@ -57,6 +57,30 @@ export class VisionRuntime {
     return this.models;
   }
 
+  /** Replaces the vision backend, for example when the worker stopped answering after the app was in the background. */
+  reloadModels(): Promise<VisionModels> {
+    const previous = this.models;
+    this.models = null;
+    void previous?.then((models) => models.landmarker.dispose()).catch(() => undefined);
+    return this.loadModels();
+  }
+
+  /** Starts the video again if the browser paused it, for example while the page was hidden. */
+  ensurePlaying(): void {
+    if (this.video.srcObject && this.video.paused) void this.video.play().catch(() => undefined);
+  }
+
+  /** Reopens the current camera. Best effort: a failure is reported through the camera state. */
+  async restartCamera(): Promise<void> {
+    const deviceId = this.camera.device?.deviceId ?? null;
+    this.camera.stop();
+    try {
+      await this.startCamera(deviceId);
+    } catch {
+      // The camera state and its error event already tell the trip what happened.
+    }
+  }
+
   /** Opens the camera and resolves once frames are available. Throws CameraError. */
   async startCamera(deviceId: string | null): Promise<void> {
     await this.camera.start(deviceId ? { deviceId } : {});

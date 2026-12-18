@@ -50,7 +50,7 @@ export interface PipelineStats {
  */
 export class DetectionPipeline {
   private readonly video: HTMLVideoElement;
-  private readonly vision: VisionBackend;
+  private vision: VisionBackend;
   private readonly engine: DetectionEngine;
   private readonly sampler: FrameQualitySampler;
   private readonly options: PipelineOptions;
@@ -69,6 +69,8 @@ export class DetectionPipeline {
   private handle = 0;
   private useVideoCallback: boolean;
   private lastProcessedAt = Number.NEGATIVE_INFINITY;
+  /** Previous frame for the frame rate; cleared on start so a pause does not count as one long frame. */
+  private fpsPreviousAt = Number.NEGATIVE_INFINITY;
   private lastVideoTime = -1;
   private lastTimestamp = 0;
   private errorUntil = Number.NEGATIVE_INFINITY;
@@ -95,11 +97,36 @@ export class DetectionPipeline {
     return this.running;
   }
 
+  /** Time of the last frame the backend analysed, or null before the first one. */
+  get lastFrameAt(): number | null {
+    return Number.isFinite(this.lastProcessedAt) ? this.lastProcessedAt : null;
+  }
+
+  /**
+   * Stops and starts again: re-arms the frame callback, which some browsers drop for good while the page is hidden
+   * or the video is paused, and gives up on any frame still in flight.
+   */
+  restart(): void {
+    const wasRunning = this.running;
+    this.stop();
+    this.lastVideoTime = -1;
+    this.errorUntil = Number.NEGATIVE_INFINITY;
+    if (wasRunning) this.start();
+  }
+
+  /** Swaps in a new vision backend, for example after the old worker stopped answering. */
+  setVision(vision: VisionBackend): void {
+    this.vision = vision;
+    this.debug.phoneAvailable = vision.phoneAvailable;
+    this.debug.backend = vision.kind;
+    this.restart();
+  }
+
   start(): void {
     if (this.running) return;
     this.running = true;
     this.generation += 1;
-    this.lastProcessedAt = Number.NEGATIVE_INFINITY;
+    this.fpsPreviousAt = Number.NEGATIVE_INFINITY;
     this.scheduler.reset();
     this.phoneGate.reset();
     this.qualityGate.reset();
@@ -220,10 +247,11 @@ export class DetectionPipeline {
     const update = this.engine.update(sample);
     if (update.started.length > 0 || update.ended.length > 0) this.options.onUpdate(update);
 
-    if (Number.isFinite(this.lastProcessedAt)) {
-      const instant = 1000 / Math.max(1, started - this.lastProcessedAt);
+    if (Number.isFinite(this.fpsPreviousAt)) {
+      const instant = 1000 / Math.max(1, started - this.fpsPreviousAt);
       this.fps = this.fps === 0 ? instant : this.fps + (instant - this.fps) * FPS_SMOOTHING;
     }
+    this.fpsPreviousAt = started;
     this.lastProcessedAt = started;
 
     const onDebug = this.options.onDebug;
