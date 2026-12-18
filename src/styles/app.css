@@ -1135,3 +1135,17 @@ body[data-route='home'] .app-footer .install-slot {
 .compare-table td[colspan] {
   text-align: left;
 }
+
+.drive-resume-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.drive-resume-notice[hidden] {
+  display: none;
+}

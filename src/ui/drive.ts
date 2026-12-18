@@ -2,6 +2,7 @@ import { CALIBRATION_DURATION_MS, Calibrator, type CalibrationFailure } from '..
 import { PreviewAnalyzer } from '../vision/previewAnalyzer';
 import { loadCarriedEvidence } from '../app/carryOver';
 import { TripSession, type HudState } from '../app/tripSession';
+import type { PauseCause } from '../app/monitoringWatchdog';
 import { POLICY } from '../alerts/policy';
 import { CALM_SENTENCE } from '../shared/fatigueTrend';
 import type { Baseline, DriverState } from '../detection/types';
@@ -63,14 +64,14 @@ export const driveScreen: ScreenFactory = (ctx) => {
   const sirenFalseAlarm = button('False alarm', () => reportFalseAlarm(true), 'button-secondary');
   const sirenBanner = el('div', { className: 'alert-siren', attrs: { role: 'alert', hidden: '' } }, sirenMain, sirenFalseAlarm);
 
-  const resumeText = el('p', { className: 'alert-text' });
-  const resumeOverlay = el('div', { className: 'alert-overlay alert-resume', attrs: { role: 'alertdialog', 'aria-modal': 'true', 'aria-label': 'Monitoring resumed', hidden: '' } },
-    el('h2', { text: 'Monitoring was paused' }),
+  // Detection comes back by itself after a pause; this notice only tells the driver, and goes away on its own.
+  const resumeText = el('span', { className: 'drive-resume-text' });
+  const resumeNotice = el('section', { className: 'notice drive-resume-notice', attrs: { role: 'status', hidden: '' } },
     resumeText,
-    button('Resume', () => {
+    button('OK', () => {
       void ctx.alarm.unlock();
       session?.dismissResume();
-    }, 'button-primary button-huge'),
+    }, 'button-quiet'),
   );
 
   const previewToggle = button('Show preview', () => {
@@ -113,7 +114,7 @@ export const driveScreen: ScreenFactory = (ctx) => {
   cleanups.push(onLongPress(stopButton, () => void stopTrip()));
 
   const element = el('main', { className: 'drive drive-ok' },
-    el('header', { className: 'drive-top' }, indicators, screenWarning, pictureNotice),
+    el('header', { className: 'drive-top' }, indicators, screenWarning, resumeNotice, pictureNotice),
     el('section', { className: 'drive-center' }, ring, scoreCaption, tripLine, tripNote, elapsed),
     previewSlot,
     errorText,
@@ -121,7 +122,6 @@ export const driveScreen: ScreenFactory = (ctx) => {
     monitorSlot,
     banner,
     sirenBanner,
-    resumeOverlay,
     calibrationOverlay,
     announcer,
   );
@@ -331,10 +331,8 @@ export const driveScreen: ScreenFactory = (ctx) => {
 
     // Recalibration is offered only while no alert is active, and never over the calibration itself.
     setHidden(recalibrateButton, level > 0 || calibrating);
-    setHidden(resumeOverlay, hud.resume === null);
-    if (hud.resume) {
-      setText(resumeText, `Monitoring stopped for ${Math.max(1, Math.round(hud.resume.hiddenMs / 1000))} s while the app was in the background. Keep this screen open while driving.`);
-    }
+    setHidden(resumeNotice, hud.resume === null);
+    if (hud.resume) setText(resumeText, resumeMessage(hud.resume.pausedMs, hud.resume.cause));
   };
 
   async function stopTrip(): Promise<void> {
@@ -406,3 +404,18 @@ export const driveScreen: ScreenFactory = (ctx) => {
     },
   };
 };
+
+const PAUSE_REASONS: Record<PauseCause, string> = {
+  background: 'while the app was in the background',
+  call: 'during a possible phone call',
+  camera: 'while the camera was unavailable',
+  stalled: 'while detection was restarted',
+};
+
+/** The notice shown once detection is back after a pause. */
+export function resumeMessage(pausedMs: number, cause: PauseCause): string {
+  const seconds = Math.max(1, Math.round(pausedMs / 1000));
+  const span = seconds >= 120 ? `${Math.round(seconds / 60)} min` : `${seconds} s`;
+  const keepOpen = cause === 'background' ? ' Keep this screen open while driving.' : '';
+  return `Monitoring resumed automatically. It was paused for ${span} ${PAUSE_REASONS[cause]}.${keepOpen}`;
+}
