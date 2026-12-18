@@ -7,7 +7,7 @@ import { markIcon, markPath } from './marks';
 import { linear } from './scale';
 import { svg } from './svg';
 
-const GEOM = { width: 980, left: 190, right: 24, top: 12, lane: 38, axis: 46, minBar: 5, hit: 24 };
+const GEOM = { width: 1000, left: 214, right: 24, top: 12, lane: 38, axis: 46, minBar: 5, hit: 24 };
 let counter = 0;
 
 function tooltipContent(trip: DbTrip, event: DbEvent): HTMLElement {
@@ -57,7 +57,7 @@ export function timelineChart(trip: DbTrip, events: readonly DbEvent[], all: rea
       svg('rect', { x: left, y, width: width - left - right, height: lane - 4, class: 'tl-lane-bg' }),
       svg('text', { x: left - 10, y: y + lane / 2 + 1, class: 'chart-axis', 'text-anchor': 'end' }, labelOf(type)),
     );
-    if (category) root.append(svg('path', { d: markPath(category.shape, left - 180, y + lane / 2 - 2, 5), class: `tl-lane-mark c-${category.id}` }));
+    if (category) root.append(svg('path', { d: markPath(category.shape, left - 204, y + lane / 2 - 2, 5), class: `tl-lane-mark c-${category.id}` }));
   });
   for (const tick of timeTicks(layout.durationMs)) {
     root.append(
@@ -76,10 +76,7 @@ export function timelineChart(trip: DbTrip, events: readonly DbEvent[], all: rea
     tip.hidden = true;
     shown = null;
   };
-  const showTip = (target: Element, item: TimelineItem): void => {
-    shown = target;
-    tip.replaceChildren(tooltipContent(trip, item.event));
-    tip.hidden = false;
+  const place = (target: Element): void => {
     const box = figure.getBoundingClientRect();
     const rect = target.getBoundingClientRect();
     const tipBox = tip.getBoundingClientRect();
@@ -88,6 +85,12 @@ export function timelineChart(trip: DbTrip, events: readonly DbEvent[], all: rea
     const above = rect.top - box.top - tipBox.height - 8;
     tip.style.left = `${leftPos}px`;
     tip.style.top = `${above >= 0 ? above : rect.bottom - box.top + 8}px`;
+  };
+  const showTip = (target: Element, item: TimelineItem): void => {
+    shown = target;
+    tip.replaceChildren(tooltipContent(trip, item.event));
+    tip.hidden = false;
+    place(target);
   };
 
   for (const item of layout.items) {
@@ -123,11 +126,11 @@ export function timelineChart(trip: DbTrip, events: readonly DbEvent[], all: rea
     root.append(group);
   }
 
-  // A tap on empty chart space, or scrolling, closes the tooltip.
+  // A tap on empty chart space closes the tooltip. Scrolling the chart keeps it attached to its event.
   root.addEventListener('pointerdown', (e) => {
     if (shown && !(e.target instanceof Element && e.target.closest('.tl-event'))) hideTip();
   });
-  scroll.addEventListener('scroll', hideTip, { passive: true });
+  scroll.addEventListener('scroll', () => shown && place(shown), { passive: true });
 
   const usedCategories = CATEGORIES.filter((c) => c.types.some((t) => layout.lanes.includes(t)));
   const legend = el(

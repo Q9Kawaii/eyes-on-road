@@ -1542,7 +1542,7 @@ body {
 }
 
 .tl-svg {
-  min-width: 52rem;
+  min-width: 60rem;
 }
 
 .tl-lane-mark {
@@ -1750,4 +1750,9 @@ body {
 .lv-meta[data-away='true'] {
   color: var(--color-text);
   font-weight: 600;
+}
+
+.dash .ef-chip.ef-flag[aria-pressed='false'] {
+  border-style: solid;
+  text-decoration: none;
 }
