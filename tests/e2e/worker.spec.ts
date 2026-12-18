@@ -1,24 +1,8 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { expect, test, type Request } from '@playwright/test';
 import { chromiumInstalled } from './browser';
-import { signInAndConsent } from './helpers';
+import { productionPolicy, signInAndConsent } from './helpers';
 
 test.skip(!chromiumInstalled(), 'Chromium is not installed. Run: npx playwright install chromium');
-
-/** The production policy from vercel.json, minus the directives that do not apply to a local http server. */
-function productionPolicy(): string {
-  const config = JSON.parse(readFileSync(join(import.meta.dirname, '..', '..', 'vercel.json'), 'utf8')) as {
-    headers: { headers: { key: string; value: string }[] }[];
-  };
-  const header = config.headers.flatMap((entry) => entry.headers).find((h) => h.key === 'Content-Security-Policy');
-  if (!header) throw new Error('vercel.json has no Content-Security-Policy header');
-  return header.value
-    .split(';')
-    .map((part) => part.trim())
-    .filter((part) => part && !part.startsWith('upgrade-insecure-requests'))
-    .join('; ');
-}
 
 test('the vision models run in a worker under the production content security policy', async ({ page }) => {
   const policy = productionPolicy();

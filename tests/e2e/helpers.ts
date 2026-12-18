@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
 export interface MockBackend {
@@ -74,4 +76,18 @@ export async function signInAndConsent(page: Page, options: MockBackend = {}): P
   await mockBackend(page, options);
   await signIn(page);
   await acceptConsent(page);
+}
+
+/** The production policy from vercel.json, minus the directives that do not apply to a local http server. */
+export function productionPolicy(): string {
+  const config = JSON.parse(readFileSync(join(import.meta.dirname, '..', '..', 'vercel.json'), 'utf8')) as {
+    headers: { headers: { key: string; value: string }[] }[];
+  };
+  const header = config.headers.flatMap((entry) => entry.headers).find((h) => h.key === 'Content-Security-Policy');
+  if (!header) throw new Error('vercel.json has no Content-Security-Policy header');
+  return header.value
+    .split(';')
+    .map((part) => part.trim())
+    .filter((part) => part && !part.startsWith('upgrade-insecure-requests'))
+    .join('; ');
 }
