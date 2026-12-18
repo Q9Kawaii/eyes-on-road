@@ -15,6 +15,7 @@ import { settingsScreen } from '../ui/settings';
 import { setupScreen } from '../ui/setup';
 import { summaryScreen } from '../ui/summary';
 import { startInstallTracking } from '../platform/install';
+import { holdScreenAwake } from '../platform/wakeLock';
 import { getDb, onDbBlocked } from '../storage/db';
 import { hasValidConsent } from '../storage/settings';
 import { isDriverSession } from '../sync/access';
@@ -39,6 +40,8 @@ const SCREENS: Record<RouteName, ScreenFactory> = {
 const UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1000;
 
 const CAMERA_ROUTES: ReadonlySet<RouteName> = new Set(['setup', 'calibrate', 'drive', 'live']);
+/** Camera screens outside a trip keep the screen on too. The drive screen does it through its trip session. */
+const AWAKE_ROUTES: ReadonlySet<RouteName> = new Set(['setup', 'calibrate', 'live']);
 
 /** Tells the driver to close another open copy of the app that is holding up an update of the local data. */
 function watchBlockedUpgrade(): void {
@@ -59,6 +62,7 @@ function start(root: HTMLElement): void {
   let current: Screen | null = null;
   let currentRoute: RouteName | null = null;
   let updatePending = false;
+  let releaseAwake: (() => void) | null = null;
   let applyUpdate: ((reload?: boolean) => Promise<void>) | null = null;
 
   // A new version is applied only away from camera screens, so an update never
@@ -84,6 +88,8 @@ function start(root: HTMLElement): void {
     current?.dispose?.();
     if (!CAMERA_ROUTES.has(route.name) && ctx.runtime.camera.state !== 'idle') ctx.runtime.stopCamera();
     currentRoute = route.name;
+    releaseAwake?.();
+    releaseAwake = AWAKE_ROUTES.has(route.name) ? holdScreenAwake() : null;
     bottomBar.update(route.name);
     applyUpdateIfSafe();
     current = SCREENS[route.name](ctx, route);

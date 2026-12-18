@@ -109,12 +109,18 @@ export class LiveSession implements MonitorSource {
         tripId: null,
         startedAt: new Date().toISOString(),
         readings: () => this.readings(),
-        state: () => 'driving',
+        state: () => (document.visibilityState === 'hidden' ? 'background' : 'driving'),
         isOnline: () => navigator.onLine,
       });
       this.publisher.start();
+      document.addEventListener('visibilitychange', this.onVisibility);
     }
   }
+
+  /** Tells the dashboard at once when the page hides or returns, because timers are throttled while hidden. */
+  private readonly onVisibility = (): void => {
+    void this.publisher?.sendNow(document.visibilityState === 'hidden' ? 'background' : 'driving', true);
+  };
 
   private readings(): Partial<LiveReadings> {
     if (!this.lastFrame) return {};
@@ -133,6 +139,7 @@ export class LiveSession implements MonitorSource {
     this.pipeline = null;
     this.motion?.stop();
     this.motion = null;
+    document.removeEventListener('visibilitychange', this.onVisibility);
     void this.publisher?.stop();
     this.publisher = null;
     this.battery.stop();

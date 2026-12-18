@@ -191,3 +191,10 @@ export class WakeLockManager {
     if (this.wanted && this.env.visible()) void this.acquire();
   }
 }
+
+/** Holds the screen awake until the returned function is called. For screens that run the camera outside a trip. */
+export function holdScreenAwake(): () => void {
+  const manager = new WakeLockManager();
+  void manager.request().catch(() => undefined);
+  return () => manager.dispose();
+}
