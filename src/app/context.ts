@@ -11,6 +11,7 @@ import { AuthService } from '../sync/auth';
 import { Outbox } from '../sync/outbox';
 import { createSupabaseSink } from '../sync/remote';
 import { createLiveStatusSink } from '../sync/liveStatusSink';
+import { createKeepaliveWriter } from '../sync/keepalive';
 import type { LivePushConfig } from './livePublisher';
 import { getSupabase } from '../sync/supabase';
 import type { Baseline } from '../detection/types';
@@ -69,6 +70,8 @@ export function createContext(router: Router): AppContext {
   const store = new Store<AppState>({ ...INITIAL_STATE, online: navigator.onLine });
   const auth = new AuthService();
   const client = getSupabase();
+  // Follows the access token so a hiding page can still write its live status.
+  const keepalive = client ? createKeepaliveWriter(client) : null;
 
   const outbox = client
     ? new Outbox({
@@ -165,7 +168,7 @@ export function createContext(router: Router): AppContext {
     livePush: () => {
       if (!client || !isDriverSession(auth.state)) return null;
       return {
-        sink: createLiveStatusSink(client),
+        sink: createLiveStatusSink(client, keepalive),
         identity: () => {
           const { userId, companyId } = auth.state;
           return userId && companyId && isDriverSession(auth.state) ? { driverId: userId, companyId } : null;

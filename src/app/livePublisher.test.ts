@@ -142,4 +142,47 @@ describe('LivePublisher', () => {
     publisher.noteEvent({ type: 'YAWN', level: 0, at: '2026-01-01T00:00:06.000Z' });
     expect(publisher.events).toHaveLength(5);
   });
+
+  describe('sendNow', () => {
+    it('writes the given state at once, even while a write is pending', async () => {
+      const { publisher, rows } = setup({}, () => new Promise<boolean>(() => undefined));
+      publisher.start();
+      void publisher.sendNow('background');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(rows.map((r) => r.state)).toEqual(['driving', 'background']);
+      publisher.stop();
+    });
+
+    it('uses the keepalive write when the sink has one, and falls back to a normal write when it declines', async () => {
+      const kept: LiveStatusRow[] = [];
+      let accept = true;
+      const rows: LiveStatusRow[] = [];
+      const { publisher } = setup({
+        sink: {
+          upsert: (row) => {
+            rows.push(row);
+            return Promise.resolve(true);
+          },
+          keepalive: (row) => {
+            if (accept) kept.push(row);
+            return accept;
+          },
+        },
+      });
+      await publisher.sendNow('closed', true);
+      expect(kept.map((r) => r.state)).toEqual(['closed']);
+      expect(rows).toHaveLength(0);
+      accept = false;
+      await publisher.sendNow('closed', true);
+      expect(rows.map((r) => r.state)).toEqual(['closed']);
+    });
+
+    it('does nothing once the publisher has stopped', async () => {
+      const { publisher, rows } = setup();
+      await publisher.stop();
+      const count = rows.length;
+      await publisher.sendNow('background', true);
+      expect(rows).toHaveLength(count);
+    });
+  });
 });

@@ -70,11 +70,23 @@ export class LivePublisher {
     await this.push('ended', true);
   }
 
-  private async push(state: LiveState, final = false): Promise<void> {
-    if (this.inFlight && !final) return;
+  /**
+   * Writes the status right now, outside the timer. With `keepalive` the write may finish after the page is hidden
+   * or closed, which timers and promises cannot promise. Without that ability it falls back to a normal write.
+   */
+  async sendNow(state: LiveState, keepalive = false): Promise<void> {
+    if (this.stopped) return;
+    if (keepalive && this.options.sink.keepalive) {
+      const row = this.row(state);
+      if (row && this.options.isOnline() && this.options.sink.keepalive(row)) return;
+    }
+    await this.push(state, false, true);
+  }
+
+  private row(state: LiveState): LiveStatusRow | null {
     const identity = this.options.identity();
-    if (!identity || !this.options.isOnline()) return;
-    const row: LiveStatusRow = {
+    if (!identity) return null;
+    return {
       driver_id: identity.driverId,
       company_id: identity.companyId,
       trip_id: this.options.tripId,
@@ -83,6 +95,12 @@ export class LivePublisher {
       started_at: this.options.startedAt,
       updated_at: new Date(this.now()).toISOString(),
     };
+  }
+
+  private async push(state: LiveState, final = false, bypass = false): Promise<void> {
+    if (this.inFlight && !final && !bypass) return;
+    const row = this.row(state);
+    if (!row || !this.options.isOnline()) return;
     this.inFlight = true;
     let ok = false;
     try {

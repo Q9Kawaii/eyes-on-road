@@ -6,6 +6,11 @@ const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
 /** False when the build has no Supabase configuration: the app then runs in local-only mode. */
 export const syncConfigured: boolean = Boolean(url && anonKey);
 
+/** The public project address and anon key, for the few requests that must bypass the client (keepalive writes). */
+export function supabaseConfig(): { url: string; anonKey: string } | null {
+  return syncConfigured && url && anonKey ? { url, anonKey } : null;
+}
+
 let client: SupabaseClient | null = null;
 
 /**
