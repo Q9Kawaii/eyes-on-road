@@ -73,7 +73,7 @@ Live lists the drivers whose driver app updated its status in the last 15 second
 
 Open a driver to see a live detail view with the same cards as the driver app's live monitor (fatigue, eyes, PERCLOS, head pose, looking away, phone use, looking at phone, face, stand, camera quality, phone status), the open alerts and the last five events, updating as the phone reports. When updates stop for more than 15 seconds the page shows an Offline or stale banner, greys the readings and stays on the last values. A small green Live marker also appears next to drivers who are live on the Drivers list and on the driver page.
 
-Data arrives through a Realtime subscription to `live_status`, with a poll every 5 seconds as a fallback; the page says which is in use. It shows readouts only. There is no camera image, no video and no location. A phone without a connection cannot be shown live, see Offline driving.
+Data arrives through a Realtime subscription to `live_status`, with a poll every 5 seconds as a fallback; the page says which is in use. It shows readouts only. There is no video and no location. Live pictures, where an employer has switched them on for a driver, are separate and show only the latest small still. A phone without a connection cannot be shown live, see Offline driving.
 
 ## Fatigue over a trip
 

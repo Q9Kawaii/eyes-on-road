@@ -4,14 +4,15 @@
 
 | Asset | Threat | Control |
 | --- | --- | --- |
-| Driver video | Capture or transmission | Frames are processed in memory and never stored or sent. No code path serialises image data. |
+| Driver video | Capture or transmission | Frames are processed in memory and never stored or uploaded. The only image code path is the opt-in live picture, described below. |
+| Live picture | A still of the driver seen by the wrong people, or kept | Off unless staff switch it on per driver. Only the latest one is kept and it is deleted at trip end. Row level security, a driver indicator and a consent text, see below |
 | Driver identity and events | Another company or driver reads them | Row level security on every table |
 | Fleet data integrity | A driver forges rows for another driver or company | Insert and update policies require `driver_id = auth.uid()` and the caller's company |
 | Roles | A user promotes themselves | Role and company columns are not updatable by users. Changes go through procedures that check the caller |
 | Accounts | Anyone creates accounts or joins a company | No public sign up for drivers. Accounts are created by the `manage-users` function after checking the caller |
 | Service role key | Exposure in the browser | The key exists only inside the edge function environment |
 | The page | Script injection | Strict Content Security Policy, text-only DOM construction |
-| Live feed | Another company or driver reads live readouts, or forges them | `live_status` row level security, see below. No video or images are part of the row |
+| Live feed | Another company or driver reads live readouts, or forges them | `live_status` row level security, see below. No video or images are part of the row (live pictures are a separate table) |
 | Driver PINs | Staff or an attacker reads PINs | Stored encrypted, key in Supabase Vault, readable only through the `manage-users` function with a per-driver permission check, every reveal recorded, see below |
 | Minute history | Another company or driver reads it, or forges it | `trip_minutes` row level security, see below. Numbers only |
 | Alerts | A driver silences monitoring | Page-hidden and camera-loss events are recorded and synchronised |
@@ -73,7 +74,9 @@ Because inline styles are blocked, the code sets presentation through classes an
 
 ## Data minimisation
 
-Synchronised data: trip start and end, source (phone or webcam), device label, fatigue figures, alert counts, and per event the type, level, time, duration and a few small numeric metrics. Not synchronised: images, video, landmarks, location, audio.
+Synchronised data: trip start and end, source (phone or webcam), device label, fatigue figures, alert counts, and per event the type, level, time, duration and a few small numeric metrics. Not synchronised: video, landmarks, location, audio. Images are sent only as the opt-in live picture below.
+
+Events added for app state carry short values: `TAMPER_APP_HIDDEN` has `wakeLock` and `cause`, `OFFLINE` has a likely `reason` with the connection type, effective type, downlink, battery percent and charging state, `PHONE_CALL` has the signals that were seen, and `APP_CLOSED` has none. These are guesses made on the device from browser signals; the app never reads calls, contacts, audio or location. A possible phone call is inferred from the camera and audio state, so it can be wrong in both directions.
 
 The live view sends only readouts: numbers and short labels such as the fatigue score, whether the eyes are closed, the head angle against the baseline, open alert types, the last five events, the battery level and the frame rate. No image, video or landmark ever leaves the phone for it. A row exists only while a trip or the live monitor runs, and is marked ended afterwards. Connectivity logging adds offline durations and a reason to the trip and its events, and nothing about where the phone was.
 
@@ -81,13 +84,23 @@ The minute history adds, per minute of a trip, numbers derived from the readouts
 
 Location is not collected. The dashboard shows no distance or route.
 
+## Live pictures
+
+An employer can switch on live pictures for a single driver in the dashboard (`driver_alert_settings.live_pictures`, off by default). Only then does the driver app, during a trip, send one small still (about 160 by 120 pixels, JPEG, a few KB) every 5 seconds to `public.live_pictures`.
+
+- One row per driver: every picture replaces the previous one, so only the latest exists. The app deletes it when the trip ends, when the setting is switched off and on sign-out; a database trigger deletes it when staff switch the setting off.
+- Row level security: the driver inserts and updates only their own row, only while their `live_pictures` setting is true and only as a driver; the check constraint requires a JPEG data URL of at most 24,000 characters. A driver may delete their own row. The driver, the employers and managers of the same company, and the platform owner can read it. No other company or driver can.
+- Nothing is stored on the phone and old pictures are never queued: a picture is skipped when the phone is offline, the app is hidden or the previous one is still on its way.
+- The driver always knows: while pictures are sent the drive screen shows "Live picture shared with your employer every 5 s", and the consent text says so. The consent version was raised to 3, so every driver is asked again.
+- A picture left behind when the app is killed stays until the next trip ends, the setting is switched off or the driver signs out; its `taken_at` time shows how old it is.
+
 ## Driver sign-in
 
-The driver app requires a driver sign-in (company code, Driver ID and PIN) before any screen other than sign-in opens. Only active driver accounts with a company are accepted; staff, the platform owner and deactivated drivers are signed out with a message. The session is kept by the Supabase client, so the app works offline after the first sign-in, and the last known profile is cached locally for offline starts. The privacy guarantee is unchanged: video is analysed on the device and never sent.
+The driver app requires a driver sign-in (company code, Driver ID and PIN) before any screen other than sign-in opens. Only active driver accounts with a company are accepted; staff, the platform owner and deactivated drivers are signed out with a message. The session is kept by the Supabase client, so the app works offline after the first sign-in, and the last known profile is cached locally for offline starts. Video is analysed on the device and never uploaded; the only picture that can leave it is the opt-in live picture above.
 
 ## Consent
 
-The driver sees a consent screen before the camera starts. It explains what is measured, where data goes and the safety limits. Consent is stored with a timestamp and version and is requested again when the version changes. Settings lets the driver export and delete local data, including the minute history. Employers using the system should also meet their own legal obligations on workplace monitoring, notice and retention.
+The driver sees a consent screen before the camera starts. It explains what is measured, where data goes and the safety limits. The text covers live pictures, the app-state records and the possible-call guess. Consent is stored with a timestamp and version and is requested again when the version changes (version 3 added live pictures). Settings lets the driver export and delete local data, including the minute history. Employers using the system should also meet their own legal obligations on workplace monitoring, notice and retention.
 
 ## Reporting a vulnerability
 

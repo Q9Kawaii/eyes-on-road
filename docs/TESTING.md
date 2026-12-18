@@ -4,14 +4,14 @@
 
     npm test
 
-Vitest covers the pure logic: metrics, calibration, PERCLOS, the detection engine, escalation, the outbox (retry, ordering, duplicate handling, false alarm updates), storage with an in-memory IndexedDB, routing, and the dashboard analytics (metrics, risk score, CSV, pagination, timeline layout, sorting). Run `npm run typecheck` as well; the project uses strict TypeScript.
+Vitest covers the pure logic: the wake lock retry logic with fake browser pieces, the possible-call inference, the background cause guess, the offline reason guess, the keepalive requests, the live picture quality stepping and schedule, the update check and repair, metrics, calibration, PERCLOS, the detection engine, escalation, the outbox (retry, ordering, duplicate handling, false alarm updates), storage with an in-memory IndexedDB, routing, and the dashboard analytics (metrics, risk score, CSV, pagination, timeline layout, sorting). Run `npm run typecheck` as well; the project uses strict TypeScript.
 
 ## End-to-end tests with a fake camera
 
     npx playwright install chromium
     npm run test:e2e
 
-The script builds the application, serves `dist` with `vite preview` and runs Chromium with `--use-fake-ui-for-media-stream` and `--use-fake-device-for-media-stream`, so camera permission is granted and the camera delivers a synthetic test pattern. The tests cover consent to camera setup, the dashboard sign in page, the in-app browser warning and the live monitor (every detector card renders over the fake camera). They are skipped with a message if Chromium is not installed.
+The script builds the application, serves `dist` with `vite preview` and runs Chromium with `--use-fake-ui-for-media-stream` and `--use-fake-device-for-media-stream`, so camera permission is granted and the camera delivers a synthetic test pattern. The tests cover consent to camera setup (consent version 3), the dashboard sign in page, the in-app browser warning and the live monitor (every detector card renders over the fake camera). They are skipped with a message if Chromium is not installed.
 
 To feed a recorded face instead of the test pattern, place a `.y4m` video in `tests/fixtures`. The configuration passes it with `--use-file-for-media-stream`. Fixture videos are ignored by git because they are large. Convert with `ffmpeg -i clip.mp4 -pix_fmt yuv420p -vf scale=640:480 -r 30 clip.y4m`.
 
@@ -52,6 +52,12 @@ Run with a second person driving or with the vehicle parked and running, never w
 14. Report an alert as a false alarm. Confirm it shows on the dashboard trip timeline.
 15. Repeat with sunglasses, glasses, a cap and a face mask and note what fails.
 16. Run for 30 minutes. Note battery use, heat and whether the screen stayed on.
+17. Screen: start a trip and leave the phone untouched for longer than its screen timeout, with and without battery saver. The screen must stay on. If it does not, the drive screen must show the persistent screen warning, and the next event for the hidden period should read `wakeLock` 0 and `cause` `screen_off`.
+18. App state: press the power button, then switch to another app, then pull the notification shade. Each should give an App in background event with a plausible `cause`, and the dashboard live state should read background within a few seconds. Close the app from the task switcher during a trip: the live state should read closed, and the next start should add an App closed event to that trip.
+19. Possible phone call (only a real phone can show this): receive a call during a trip, with the app in front and with the call screen taking over. Expect a Possible phone call event with the signals seen. Short camera glitches under 2 s must not create one. Without a call, switching apps or locking the screen must not create one.
+20. Offline: turn on airplane mode for 20 s, then repeat in a weak coverage area and with the app in the background. Compare the `reason` in the No connection event (best guess).
+21. Updates: in Settings use Check for updates after deploying a new build and then Update now; use Repair and reload and confirm trips and the sign-in are still there. During a trip the buttons must be disabled.
+22. Live pictures: switch the setting on for a test driver in the dashboard. During a trip the drive screen must show the live picture notice and the dashboard must show a new picture about every 5 s. After the trip ends, switch to another app, and when the setting is switched off, the picture must disappear.
 
 ## Dataset evaluation plan
 
