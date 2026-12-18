@@ -25,6 +25,7 @@ import type { AppSettings, TripRecord } from '../storage/db';
 import { saveMinutes } from '../storage/minutes';
 import { listEventsForTrip, saveEvent, saveTrip } from '../storage/trips';
 import { getFaceDelegate } from '../vision/delegate';
+import { MonitoringWatchdog, pauseMetrics, type PauseCause, type PausePeriod, type RecoveryStep } from './monitoringWatchdog';
 import { CallInference, callMetrics, hiddenTogetherWithAudio, type CallSignal, type CallTransition } from './callInference';
 import { ConnectivityTracker, type OfflinePeriod } from './connectivity';
 import type { LivePictureConfig } from './context';
@@ -49,8 +50,8 @@ export interface HudState {
   wakeLock: WakeLockStatus;
   camera: CameraState;
   reducedQuality: boolean;
-  /** Set after the app returned from the background; cleared by the driver. */
-  resume: { hiddenMs: number } | null;
+  /** Set for a few seconds after detection came back by itself from a pause. */
+  resume: { pausedMs: number; cause: PauseCause } | null;
   /** The phone has no connection, so the live view is unavailable. */
   offline: boolean;
   /** Latest past versus present comparison, refreshed once a minute. Null before the first minute is complete. */
@@ -84,6 +85,10 @@ export interface TripSessionDeps {
 const HUD_INTERVAL_MS = 500;
 const HEARTBEAT_MS = 60_000;
 const PICTURE_TICK_MS = 1000;
+/** How long the notice that monitoring resumed stays on screen. */
+const RESUME_NOTICE_MS = 8000;
+/** A window losing focus for less than this, for example a notification glance, is not recorded. */
+const UNFOCUS_MIN_MS = 3000;
 const IDLE_STATUS: EngineStatus = { state: 'ok', fatigueScore: 0, tripFatigue: 0, perclos: 0, blinkRate: 0, lastEvent: null };
 
 /** Runs one trip: detection, alerts, persistence and platform safeguards. */
@@ -105,6 +110,10 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
   private startedAtIso = '';
   private running = false;
   private resume: HudState['resume'] = null;
+  private resumeShownAt = 0;
+  private watchdog: MonitoringWatchdog | null = null;
+  /** A recovery step is running, so the next one waits for it. */
+  private recovering = false;
   private cameraLostAt: number | null = null;
   private cameraLostEvent: DetectionEvent | null = null;
   private readonly mount = new MountMonitor();
@@ -170,6 +179,9 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
     this.engine = new DetectionEngine({
       tripId: this.tripId,
       baseline: deps.baseline,
+      // Every time in a trip comes from performance.now(). Fixing the offset here keeps an event recorded after the
+      // fact, such as a background stretch before the first analysed frame, at its real start time.
+      epochOffsetMs: Date.now() - performance.now(),
       sensitivity: settings.sensitivity,
       ...(deps.carriedEvidence ? { carriedEvidence: deps.carriedEvidence } : {}),
     });
@@ -193,6 +205,7 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
     this.visibility = new VisibilityMonitor({
       onHidden: (at, blurAgoMs) => this.handleHidden(at, blurAgoMs),
       onVisible: (at, hiddenMs) => this.handleReturn(at, hiddenMs),
+      onUnfocused: (at, durationMs) => this.handleUnfocused(at, durationMs),
     });
   }
 
@@ -211,6 +224,7 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
     this.startedPerf = performance.now();
     this.startedAtIso = new Date().toISOString();
     this.running = true;
+    this.watchdog = new MonitoringWatchdog(this.startedPerf);
     appUpdater.setTripActive(true);
     this.minutes = new MinuteAggregator(this.startedPerf, Date.parse(this.startedAtIso));
     this.tracker = new ConnectivityTracker({
@@ -237,6 +251,7 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
       onFrame: (ms, now) => this.quality.report(ms, now),
       onDebug: (frame) => {
         this.lastFrame = frame;
+        this.handleFrame(performance.now());
         const state = this.engine.getDebugState();
         this.escalation.observe(isAttentive(state));
         this.recordMinute(frame.t, state);
@@ -246,6 +261,8 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
     this.pipeline.start();
 
     this.visibility.start();
+    // The driver may have left the app while the models were loading: that counts as a pause from the start.
+    if (this.visibility.hidden) this.watchdog.hidden(performance.now(), false);
     void this.battery.start((info) => {
       this.batteryInfo = info;
       this.quality.setBattery(info, performance.now());
@@ -264,6 +281,7 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
       const now = performance.now();
       this.mount.tick(now);
       this.applyCall(this.calls.tick(now));
+      this.checkDetection(now);
       this.sampleNetwork(false);
       this.publish();
     }, HUD_INTERVAL_MS);
@@ -279,6 +297,7 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
   /** Stops analysing frames, for example while the driver recalibrates. The trip clock and the camera keep running. */
   pauseDetection(): void {
     this.detectionPaused = true;
+    this.watchdog?.rest(performance.now());
     this.pipeline?.stop();
     this.escalation.reset();
     this.deps.alarm.stop();
@@ -291,6 +310,7 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
   /** Continues detection, optionally with a new baseline. Passing none keeps the current one. */
   resumeDetection(baseline?: Baseline): void {
     this.detectionPaused = false;
+    this.watchdog?.rest(performance.now());
     if (baseline) {
       this.engine.setBaseline(baseline);
       // The phone may have been moved to a new position, so the stand reference is taken again.
@@ -381,6 +401,9 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
 
     this.tracker?.finish(endPerf);
     await Promise.all(this.offlineSaves.splice(0));
+    const openPause = this.watchdog?.finish(endPerf);
+    if (openPause) await this.persist(this.pauseEvent(openPause));
+    this.watchdog = null;
     for (const event of this.engine.finish(endPerf)) await this.persist(event);
     if (this.cameraLostEvent) {
       await this.persist({ ...this.cameraLostEvent, durationMs: Math.max(0, endPerf - (this.cameraLostAt ?? endPerf)) });
@@ -443,6 +466,7 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
     this.history.hide(at);
     // Camera and audio signals are not trusted while hidden: browsers mute and suspend things on their own then.
     this.applyCall(this.calls.clearAll(at));
+    this.watchdog?.hidden(at, this.callEvent !== null);
     // A full-screen call screen hides the page and takes the audio; a screen timing out does too, so that case is left out.
     if (cause !== 'screen_off' && hiddenTogetherWithAudio(at, this.lastAudioInterruptionAt)) this.setCallSignal('hidden_with_audio', true);
     void this.publisher?.sendNow('background', true);
@@ -461,9 +485,78 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
     const event = this.engine.recordEvent('TAMPER_APP_HIDDEN', 1, at - hiddenMs, hiddenMs, { wakeLock: info.wakeLock ? 1 : 0, cause: info.cause });
     this.noteLive(event);
     void this.persist(event);
-    this.resume = { hiddenMs };
+    this.wakeLock.request().catch(() => undefined);
+    if (this.watchdog && !this.detectionPaused) void this.recover(this.watchdog.visible(at));
     void this.publisher?.sendNow(this.liveState(), true);
     this.publish();
+  }
+
+  /** The window lost focus for a while without the page being hidden: a call banner, the notification shade, split screen. */
+  private handleUnfocused(at: number, durationMs: number): void {
+    if (!this.running || durationMs < UNFOCUS_MIN_MS) return;
+    const event = this.engine.recordEvent('APP_UNFOCUSED', 1, at - durationMs, durationMs, {});
+    this.noteLive(event);
+    void this.persist(event);
+  }
+
+  // Keeping detection going: see MonitoringWatchdog.
+
+  private handleFrame(now: number): void {
+    // A frame or two can still arrive just after the page is hidden; the pause ends only once the app is in front.
+    if (this.visibility.hidden) return;
+    const pause = this.watchdog?.frame(now);
+    if (!pause) return;
+    const event = this.pauseEvent(pause);
+    this.noteLive(event);
+    void this.persist(event);
+    this.resume = { pausedMs: pause.endedAt - pause.startedAt, cause: pause.cause };
+    this.resumeShownAt = now;
+    void this.publisher?.sendNow(this.liveState(), true);
+  }
+
+  private checkDetection(now: number): void {
+    const watchdog = this.watchdog;
+    if (!watchdog || this.recovering) return;
+    const camera = this.deps.runtime.camera.state;
+    const step = watchdog.tick({
+      now,
+      visible: !this.visibility.hidden,
+      expected: this.running && !this.detectionPaused,
+      callSuspected: this.callEvent !== null,
+      cameraActive: camera === 'active',
+    });
+    if (step) void this.recover(step);
+  }
+
+  private async recover(step: RecoveryStep): Promise<void> {
+    const { runtime } = this.deps;
+    this.recovering = true;
+    try {
+      if (step === 'restart_loop') {
+        runtime.ensurePlaying();
+        this.pipeline?.restart();
+      } else if (step === 'reload_models') {
+        const models = await runtime.reloadModels();
+        if (this.running) this.pipeline?.setVision(models.landmarker);
+      } else {
+        // The camera reconnects by itself after a lost track; reopening it then would only get in the way.
+        const camera = runtime.camera.state;
+        if (camera === 'reconnecting' || camera === 'starting') return;
+        await runtime.restartCamera();
+        if (this.running) {
+          runtime.ensurePlaying();
+          this.pipeline?.restart();
+        }
+      }
+    } catch (error) {
+      console.warn('Detection recovery step failed', step, error);
+    } finally {
+      this.recovering = false;
+    }
+  }
+
+  private pauseEvent(pause: PausePeriod): DetectionEvent {
+    return this.engine.recordEvent('MONITORING_PAUSED', 1, pause.startedAt, pause.endedAt - pause.startedAt, pauseMetrics(pause));
   }
 
   // Possible phone call.
@@ -661,6 +754,7 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
     if (this.closedSent) return 'closed';
     if (this.visibility.hidden) return 'background';
     if (this.detectionPaused) return 'calibrating';
+    if (this.watchdog?.paused) return 'paused';
     const camera = this.deps.runtime.camera.state;
     return camera === 'reconnecting' || camera === 'failed' ? 'paused' : 'driving';
   }
@@ -764,6 +858,7 @@ export class TripSession extends Emitter<{ hud: HudState; error: Error }> implem
 
   private publish(): void {
     if (!this.running && this.lastHud === null) return;
+    if (this.resume && performance.now() - this.resumeShownAt > RESUME_NOTICE_MS) this.resume = null;
     const hud: HudState = {
       status: this.running ? this.engine.getStatus() : IDLE_STATUS,
       elapsedMs: this.running ? performance.now() - this.startedPerf : (this.lastHud?.elapsedMs ?? 0),
