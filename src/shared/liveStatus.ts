@@ -25,7 +25,7 @@ export interface LiveEventBrief {
 
 /**
  * Detector readouts the driver app shows on its live monitor. Numbers only: no video, no images and no
- * location. Keys are short because the row is rewritten every two seconds.
+ * location. Live pictures, when an employer enables them, are a separate table (live_pictures). Keys are short because the row is rewritten every two seconds.
  */
 export interface LiveReadings {
   /** Fatigue score, 0 to 100. */

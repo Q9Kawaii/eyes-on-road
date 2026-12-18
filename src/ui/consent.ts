@@ -30,9 +30,9 @@ export const consentScreen: ScreenFactory = (ctx) => {
       'Whether the camera is covered or the lighting is too poor to see you.',
     ]),
     section('Where your data goes', [
-      'Video is analysed on this device only. Pictures and video are never recorded, stored or sent anywhere.',
+      'Video is analysed on this device and never uploaded or stored. If your employer turns on live pictures for you, one small low-quality still picture is sent every 5 seconds during a trip. Only the latest one is kept and it is deleted when the trip ends. The app always shows a notice while this is on.',
       'Trip summaries and alert events (type, time, duration) are stored on this device.',
-      'If you sign in and join a company, those summaries and events are sent to your fleet manager. While a trip runs, a few live readings (for example the fatigue score, whether your eyes are closed, and the battery level) are also shared so your employer can see them live. Only numbers and labels are sent, never pictures or video. Whether the phone had an internet connection is also recorded.',
+      'If you sign in and join a company, those summaries and events are sent to your fleet manager. While a trip runs, a few live readings (for example the fatigue score, whether your eyes are closed, and the battery level) are also shared so your employer can see them live. Readings are numbers and labels. Whether the phone had an internet connection, whether the app was in the background or closed, and a possible phone call (guessed from the camera and audio, not read from your calls) are also recorded.',
       'You can export or delete all local data at any time in Settings.',
     ]),
     el(

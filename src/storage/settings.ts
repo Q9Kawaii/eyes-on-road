@@ -11,8 +11,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   driveTheme: 'auto',
 };
 
-/** Bump when the consent text changes materially so drivers are asked again. */
-export const CONSENT_VERSION = 2;
+/** Bump when the consent text changes materially so drivers are asked again. Version 3 added opt-in live pictures. */
+export const CONSENT_VERSION = 3;
 
 export const EMPTY_PROFILE: LocalProfile = { driverName: '', consentAt: null, consentVersion: 0 };
 

@@ -88,7 +88,7 @@ flowchart LR
   Backend --> Dashboard[Fleet dashboard]
 ```
 
-Frames never leave the vision stage. The engine receives numbers, not images. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Frames never leave the vision stage. The engine receives numbers, not images. The one exception is the opt-in live picture, which is cut from the camera video outside the engine. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Quick start
 
@@ -153,7 +153,7 @@ See [docs/TESTING.md](docs/TESTING.md) for the in-car checklist and the plan for
 
 ## Privacy
 
-- Video is analysed in memory on the device. No image or video is stored or transmitted.
+- Video is analysed in memory on the device and never uploaded. Only if an employer turns on live pictures for a driver, one small low-quality still picture is sent every 5 seconds during a trip; only the latest is kept, it is deleted when the trip ends, and the drive screen says so while it happens. See [docs/SECURITY.md](docs/SECURITY.md).
 - Local storage holds settings, the calibration baseline, trip summaries and event records.
 - Drivers must sign in, so event records and trip summaries are sent to that company's employer and managers. Drivers see only their own data.
 - The Settings screen exports or deletes all local data.

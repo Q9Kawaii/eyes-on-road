@@ -78,7 +78,7 @@ function driverSignInForm(ctx: Ctx, notice: string | null): HTMLElement {
     { className: 'auth-panel' },
     el('h2', { text: 'Sign in to start' }),
     el('p', {
-      text: 'Sign in with the company code, Driver ID and PIN from your employer. Your trip summaries and alerts are shared with your company. Video is analysed on this device and never leaves it.',
+      text: 'Sign in with the company code, Driver ID and PIN from your employer. Your trip summaries and alerts are shared with your company. Video is analysed on this device and never uploaded. If your employer enables live pictures, one small still picture is sent every 5 seconds and only the latest is kept.',
     }),
     form,
   );

@@ -172,7 +172,7 @@ export const liveScreen: ScreenFactory = (ctx) => {
       view.attach(next);
       recalibrateButton.disabled = false;
       status.textContent = live
-        ? 'Monitoring. Detector readouts are shared live with your employer. No video or images leave this phone.'
+        ? 'Monitoring. Detector readouts are shared live with your employer. No video is uploaded.'
         : 'Monitoring. Nothing on this screen is saved or uploaded.';
     } catch {
       session = null;
