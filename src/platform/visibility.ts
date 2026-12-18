@@ -6,6 +6,11 @@ export interface VisibilityCallbacks {
   onHidden: (at: number, blurAgoMs: number | null) => void;
   /** The page is visible again after being hidden for hiddenMs. */
   onVisible: (at: number, hiddenMs: number) => void;
+  /**
+   * The window got its focus back after losing it while the page stayed visible, for example to a call banner, the
+   * notification shade or split screen. Not called when the page was hidden in between: that is reported as a hide.
+   */
+  onUnfocused?: (at: number, durationMs: number) => void;
 }
 
 /**
@@ -52,7 +57,12 @@ export class VisibilityMonitor {
   };
 
   private readonly onFocus = (): void => {
+    const blurredAt = this.blurredAt;
     this.blurredAt = null;
+    if (blurredAt !== null && this.hiddenAt === null) {
+      const now = this.clock();
+      this.callbacks.onUnfocused?.(now, now - blurredAt);
+    }
   };
 
   private readonly onChange = (): void => {
@@ -60,7 +70,10 @@ export class VisibilityMonitor {
     if (document.visibilityState === 'hidden') {
       if (this.hiddenAt !== null) return;
       this.hiddenAt = now;
-      this.callbacks.onHidden(now, this.blurredAt === null ? null : now - this.blurredAt);
+      const blurAgoMs = this.blurredAt === null ? null : now - this.blurredAt;
+      // The lost focus led to the hide, so it is part of the hidden period and not reported on its own.
+      this.blurredAt = null;
+      this.callbacks.onHidden(now, blurAgoMs);
     } else if (this.hiddenAt !== null) {
       const hiddenMs = now - this.hiddenAt;
       this.hiddenAt = null;
