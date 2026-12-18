@@ -24,6 +24,8 @@
 .t-OFFLINE { --type-color: #6b7280; }
 .t-PHONE_CALL { --type-color: #6d28d9; }
 .t-APP_CLOSED { --type-color: #0f172a; }
+.t-MONITORING_PAUSED { --type-color: #c2410c; }
+.t-APP_UNFOCUSED { --type-color: #0e7490; }
 
 /* Event categories: one colour and one mark shape each. */
 .c-drowsiness { --cat-color: #b91c1c; }

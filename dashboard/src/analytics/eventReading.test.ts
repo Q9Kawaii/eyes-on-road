@@ -37,6 +37,16 @@ describe('describeEvent', () => {
     expect(describeEvent({ type: 'TAMPER_APP_HIDDEN', duration_ms: 8000, metrics: { cause: 'other_app', wakeLock: 1 } })).toBe('App in background 8 s, another app was in front, screen was being kept awake');
   });
 
+  it('reads a monitoring pause and how it was recovered', () => {
+    expect(describeEvent({ type: 'MONITORING_PAUSED', duration_ms: 70_000, metrics: { cause: 'background', resumed: 1, steps: 1, recovery: 'restart_loop' } })).toBe(
+      'Monitoring paused 1 min 10 s, app in the background, resumed automatically, the app restarted detection',
+    );
+    expect(describeEvent({ type: 'MONITORING_PAUSED', duration_ms: 12_000, metrics: { cause: 'stalled', resumed: 0, steps: 2, recovery: 'restart_loop,reload_models' } })).toBe(
+      'Monitoring paused 12 s, detection stopped responding, not resumed before the trip ended, the app restarted detection, then reloaded the face model',
+    );
+    expect(describeEvent({ type: 'APP_UNFOCUSED', duration_ms: 9000, metrics: {} })).toBe('App out of focus 9 s');
+  });
+
   it('reads a possible phone call', () => {
     expect(describeEvent({ type: 'PHONE_CALL', duration_ms: 60_000, metrics: { signals: 'audio_focus, app_hidden' } })).toBe('Possible phone call 1 min, signals: audio focus, app hidden');
   });

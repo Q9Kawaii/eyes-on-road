@@ -67,6 +67,19 @@ const HIDDEN_CAUSES: Record<string, string> = {
   unknown: 'reason unknown',
 };
 
+const PAUSE_CAUSES: Record<string, string> = {
+  background: 'app in the background',
+  call: 'during a possible phone call',
+  camera: 'camera unavailable',
+  stalled: 'detection stopped responding',
+};
+
+const RECOVERY_STEPS: Record<string, string> = {
+  restart_loop: 'restarted detection',
+  reload_models: 'reloaded the face model',
+  restart_camera: 'reopened the camera',
+};
+
 function connectionText(metrics: Metrics): string | null {
   const type = text(metrics, 'effectiveType');
   const link = text(metrics, 'connection');
@@ -106,6 +119,18 @@ export function describeEvent(event: Pick<DbEvent, 'type' | 'duration_ms' | 'met
         if (cause) extras.push(HIDDEN_CAUSES[cause] ?? cause.replaceAll('_', ' '));
         const lock = num(metrics, 'wakeLock');
         if (lock !== null) extras.push(lock >= 1 ? 'screen was being kept awake' : 'screen was not being kept awake');
+        return null;
+      }
+      case 'MONITORING_PAUSED': {
+        const cause = text(metrics, 'cause');
+        if (cause) extras.push(PAUSE_CAUSES[cause] ?? cause.replaceAll('_', ' '));
+        const resumed = num(metrics, 'resumed');
+        if (resumed !== null) extras.push(resumed >= 1 ? 'resumed automatically' : 'not resumed before the trip ended');
+        const recovery = text(metrics, 'recovery');
+        if (recovery) {
+          const steps = recovery.split(',').map((s) => s.trim()).filter(Boolean).map((s) => RECOVERY_STEPS[s] ?? s.replaceAll('_', ' '));
+          extras.push(`the app ${steps.join(', then ')}`);
+        }
         return null;
       }
       case 'PHONE_CALL': {

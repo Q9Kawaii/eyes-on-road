@@ -16,7 +16,7 @@ export interface EventCategory {
 export const CATEGORIES: readonly EventCategory[] = [
   { id: 'drowsiness', label: 'Drowsiness', shape: 'circle', types: ['EYES_CLOSED', 'MICROSLEEP', 'FATIGUE', 'YAWN', 'HEAD_NOD'] },
   { id: 'distraction', label: 'Distraction', shape: 'diamond', types: ['LOOK_AWAY', 'PHONE_USE', 'LOOKING_AT_PHONE', 'PHONE_CALL'] },
-  { id: 'phoneApp', label: 'Phone and app', shape: 'square', types: ['TAMPER_APP_HIDDEN', 'APP_CLOSED', 'DEVICE_REMOVED', 'CAMERA_LOST'] },
+  { id: 'phoneApp', label: 'Phone and app', shape: 'square', types: ['MONITORING_PAUSED', 'TAMPER_APP_HIDDEN', 'APP_UNFOCUSED', 'APP_CLOSED', 'DEVICE_REMOVED', 'CAMERA_LOST'] },
   { id: 'connection', label: 'Connection', shape: 'triangle', types: ['OFFLINE'] },
   { id: 'camera', label: 'Camera conditions', shape: 'cross', types: ['NO_FACE', 'CAMERA_BLOCKED', 'LOW_LIGHT'] },
 ];
@@ -34,7 +34,7 @@ export function categoryOf(type: string): EventCategory | undefined {
  * Event types that cover a stretch of time worth showing as a bar. The shared label map in src/ui/dom.ts
  * does not know the newest types, so the dashboard keeps its own labels for them.
  */
-export const DURATION_TYPES: ReadonlySet<string> = new Set(['TAMPER_APP_HIDDEN', 'OFFLINE', 'DEVICE_REMOVED', 'PHONE_CALL', 'CAMERA_LOST', 'APP_CLOSED']);
+export const DURATION_TYPES: ReadonlySet<string> = new Set(['MONITORING_PAUSED', 'TAMPER_APP_HIDDEN', 'APP_UNFOCUSED', 'OFFLINE', 'DEVICE_REMOVED', 'PHONE_CALL', 'CAMERA_LOST', 'APP_CLOSED']);
 
 const EXTRA_LABELS: Record<string, string> = {
   PHONE_CALL: 'Possible phone call',
