@@ -5,8 +5,7 @@ import { type ViewFactory } from '../context';
 import { hrefFor } from '../router';
 import { backLink, formatHours, kpi, loadInto, notice, pageHead } from '../ui/components';
 import { formatElapsed } from '../analytics/timeline';
-import { eventsTable } from '../ui/eventsTable';
-import { timelineChart } from '../ui/timelineChart';
+import { tripExplorer } from '../ui/eventExplorer';
 import { buildFatigueSeries, toTrendMinutes } from '../analytics/fatigueTimeline';
 import { comparisonTable } from '../ui/comparisonTable';
 import { fatigueChart } from '../ui/fatigueChart';
@@ -52,8 +51,9 @@ export const tripDetailView: ViewFactory = (ctx, route) => {
           kpi('Fatigue average / max', `${trip.fatigue_score_avg ?? 0} / ${trip.fatigue_score_max ?? 0}`),
         ),
         fatiguePanel(trip, events, minutes),
-        el('section', { className: 'panel' }, el('h2', { text: 'Timeline' }), events.length === 0 ? el('p', { text: 'No events were recorded on this trip.' }) : timelineChart(trip, events)),
-        el('section', { className: 'panel' }, el('h2', { text: 'Events' }), eventsTable(events, 'Events of this trip', false)),
+        ...(events.length === 0
+          ? [el('section', { className: 'panel' }, el('h2', { text: 'Timeline' }), el('p', { text: 'No events were recorded on this trip.' }))]
+          : tripExplorer(trip, events)),
       ];
     },
     'Loading the trip',

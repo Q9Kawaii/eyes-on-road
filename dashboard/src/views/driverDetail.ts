@@ -7,7 +7,7 @@ import { alertSettingsCard } from './alertSettings';
 import { signInDetailsCard } from './signInDetails';
 import { hrefFor } from '../router';
 import { backLink, formatHours, formatPercent, kpi, loadInto, notice, offlineBadge, pageHead, riskBadge } from '../ui/components';
-import { eventsTable } from '../ui/eventsTable';
+import { filteredEventsTable } from '../ui/eventExplorer';
 import { breakdownPanel, trendPanel } from '../ui/fleetCharts';
 import { LiveDots } from '../ui/liveDots';
 import { rangePicker } from '../ui/rangePicker';
@@ -83,7 +83,7 @@ export const driverDetailView: ViewFactory = (ctx, route) => {
           'section',
           { className: 'panel' },
           el('h2', { text: 'Recent events' }),
-          eventsTable(events.filter((e) => e.level >= 1).slice(0, RECENT_EVENT_LIMIT), `Recent events of ${name}`, true),
+          filteredEventsTable(events.filter((e) => e.level >= 1).slice(0, RECENT_EVENT_LIMIT), `Recent events of ${name}`),
         ),
       ];
     }, `Loading the last ${days} days`);
