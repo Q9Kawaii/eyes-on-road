@@ -18,7 +18,9 @@ export type DetectionEventType =
   | 'LOOKING_AT_PHONE'
   | 'OFFLINE'
   | 'PHONE_CALL'
-  | 'APP_CLOSED';
+  | 'APP_CLOSED'
+  | 'MONITORING_PAUSED'
+  | 'APP_UNFOCUSED';
 
 export interface DetectionEvent {
   id: string;

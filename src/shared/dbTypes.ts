@@ -88,6 +88,8 @@ export const EVENT_TYPES: readonly DetectionEventType[] = [
   'OFFLINE',
   'PHONE_CALL',
   'APP_CLOSED',
+  'MONITORING_PAUSED',
+  'APP_UNFOCUSED',
 ];
 
 /** Alert settings a company's staff set for one driver. No row means the defaults apply. */

@@ -105,6 +105,8 @@ const EVENT_LABELS: Record<string, string> = {
   OFFLINE: 'No connection',
   PHONE_CALL: 'Possible phone call',
   APP_CLOSED: 'App closed during trip',
+  MONITORING_PAUSED: 'Monitoring paused',
+  APP_UNFOCUSED: 'App out of focus',
 };
 
 export function eventLabel(type: string): string {
