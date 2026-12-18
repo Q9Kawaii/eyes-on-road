@@ -1,5 +1,6 @@
 import type { DetectionEventType } from '../../../src/detection/types';
 import { EVENT_TYPES, type DbEvent, type DbTrip } from '../../../src/shared/dbTypes';
+import { TYPE_ORDER } from './eventCategories';
 
 export interface TimelineItem {
   event: DbEvent;
@@ -15,17 +16,23 @@ export interface TimelineLayout {
   items: TimelineItem[];
 }
 
-/** Places events on a shared time axis, one lane per event type present. */
-export function timelineLayout(trip: DbTrip, events: readonly DbEvent[]): TimelineLayout {
+const LANE_ORDER: readonly DetectionEventType[] = [...TYPE_ORDER, ...EVENT_TYPES.filter((type) => !TYPE_ORDER.includes(type))];
+
+/**
+ * Places events on a shared time axis, one lane per event type present, grouped by category. The axis spans the
+ * trip and every event in `extent` (all events by default), so hiding some events with a filter does not rescale it.
+ */
+export function timelineLayout(trip: DbTrip, events: readonly DbEvent[], extent: readonly DbEvent[] = events): TimelineLayout {
   const origin = new Date(trip.started_at).getTime();
   const present = new Set(events.map((event) => event.type));
-  const lanes = EVENT_TYPES.filter((type) => present.has(type));
+  const lanes = LANE_ORDER.filter((type) => present.has(type));
   const items = events.map((event) => {
     const startMs = Math.max(0, new Date(event.started_at).getTime() - origin);
     return { event, lane: lanes.indexOf(event.type), startMs, endMs: startMs + Math.max(0, event.duration_ms) };
   });
   const tripEnd = trip.ended_at ? new Date(trip.ended_at).getTime() - origin : 0;
-  const durationMs = Math.max(tripEnd, ...items.map((item) => item.endMs), 1000);
+  const extentEnd = extent.map((event) => Math.max(0, new Date(event.started_at).getTime() - origin) + Math.max(0, event.duration_ms));
+  const durationMs = Math.max(tripEnd, ...items.map((item) => item.endMs), ...extentEnd, 1000);
   return { durationMs, lanes, items };
 }
 

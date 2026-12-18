@@ -1,5 +1,6 @@
 import type { DetectionEventType } from '../../../src/detection/types';
-import { el, eventLabel } from '../../../src/ui/dom';
+import { el } from '../../../src/ui/dom';
+import { labelOf } from '../analytics/eventCategories';
 import { formatNumber, linear, niceMax, ticks } from './scale';
 import { svg, titled } from './svg';
 
@@ -145,12 +146,12 @@ export function barChart(options: BarChartOptions): HTMLElement {
     const py = top + index * row;
     const barWidth = Math.max(2, x(datum.count));
     root.append(
-      svg('text', { x: left - 10, y: py + row / 2 + 4, class: 'chart-axis', 'text-anchor': 'end' }, eventLabel(datum.type)),
-      svg('rect', { x: left, y: py + 6, width: barWidth, height: row - 12, rx: 3, class: `chart-bar t-${datum.type}` }, titled(`${eventLabel(datum.type)}: ${datum.count}`)),
+      svg('text', { x: left - 10, y: py + row / 2 + 4, class: 'chart-axis', 'text-anchor': 'end' }, labelOf(datum.type)),
+      svg('rect', { x: left, y: py + 6, width: barWidth, height: row - 12, rx: 3, class: `chart-bar t-${datum.type}` }, titled(`${labelOf(datum.type)}: ${datum.count}`)),
       svg('text', { x: left + barWidth + 8, y: py + row / 2 + 4, class: 'chart-value' }, String(datum.count)),
     );
   });
 
-  const table = dataTable(options.title, ['Event type', 'Alerts'], options.data.map((d) => [eventLabel(d.type), String(d.count)]));
+  const table = dataTable(options.title, ['Event type', 'Alerts'], options.data.map((d) => [labelOf(d.type), String(d.count)]));
   return figure(options.title, root, table);
 }

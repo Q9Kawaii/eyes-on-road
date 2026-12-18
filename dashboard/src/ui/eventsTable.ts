@@ -1,10 +1,11 @@
 import type { DbEvent } from '../../../src/shared/dbTypes';
-import { el, eventLabel, formatDateTime, formatDurationShort } from '../../../src/ui/dom';
+import { el, formatDateTime, formatDurationShort } from '../../../src/ui/dom';
+import { labelOf } from '../analytics/eventCategories';
 import { hrefFor } from '../router';
 import { sortableTable } from './table';
 
 export function typeChip(type: DbEvent['type']): HTMLElement {
-  return el('span', { className: `type-chip t-${type}` }, el('span', { className: 'swatch', attrs: { 'aria-hidden': 'true' } }), eventLabel(type));
+  return el('span', { className: `type-chip t-${type}` }, el('span', { className: 'swatch', attrs: { 'aria-hidden': 'true' } }), labelOf(type));
 }
 
 /** Events with type, severity and false alarm status. Optionally links each row to its trip. */
@@ -16,7 +17,7 @@ export function eventsTable(events: readonly DbEvent[], caption: string, linkTri
     rowClass: (e) => (e.false_alarm ? 'row-false' : ''),
     columns: [
       { key: 'time', label: 'Time', sortValue: (e) => e.started_at, render: (e) => formatDateTime(e.started_at) },
-      { key: 'type', label: 'Event', sortValue: (e) => eventLabel(e.type), render: (e) => typeChip(e.type) },
+      { key: 'type', label: 'Event', sortValue: (e) => labelOf(e.type), render: (e) => typeChip(e.type) },
       { key: 'level', label: 'Level', numeric: true, sortValue: (e) => e.level },
       { key: 'duration', label: 'Duration', numeric: true, sortValue: (e) => e.duration_ms, render: (e) => formatDurationShort(e.duration_ms) },
       {

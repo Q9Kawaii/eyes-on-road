@@ -28,6 +28,14 @@ describe('timelineLayout', () => {
     ]);
   });
 
+  it('orders lanes by category and keeps the axis when events are filtered out', () => {
+    const all = [event('OFFLINE', '2026-03-10T12:01:00.000Z', 1000), event('YAWN', '2026-03-10T12:02:00.000Z', 1000), event('PHONE_CALL', '2026-03-10T12:03:00.000Z', 1000)];
+    const open = { ...TRIP, ended_at: null } as DbTrip;
+    const layout = timelineLayout(open, [all[0]!, all[2]!], all);
+    expect(layout.lanes).toEqual(['PHONE_CALL', 'OFFLINE']);
+    expect(layout.durationMs).toBe(181_000);
+  });
+
   it('extends the axis for events that outlast the trip and for open trips', () => {
     const open = { ...TRIP, ended_at: null } as DbTrip;
     const layout = timelineLayout(open, [event('LOOK_AWAY', '2026-03-10T12:02:00.000Z', 3000)]);
